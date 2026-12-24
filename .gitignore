@@ -1,0 +1,4 @@
+*.exe
+dist/
+shots/
+__pycache__/
