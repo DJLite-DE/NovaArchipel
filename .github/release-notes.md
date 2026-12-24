@@ -1,16 +1,23 @@
-## Nova Archipel 3.0 🎉
+## Nova Archipel 3.1 🏝️
 
-**Neu:**
-- 🎓 Tutorial (13 Schritte) für Einsteiger
-- 💾 Mehrere Spielstände mit Vorschaubild, F5/F9 Schnellspeichern
-- ⚙️ Spiel-Setup: Schwierigkeit, Inselgröße, Rohstoffe, Inselanzahl, Rivalen, Seed
-- ↩️ Rückgängig (Strg+Z)
-- 🗺️ Überlagerungen (O): Einfluss, Energie, Versorgung, Brandschutz, Straßen
-- ⌨️ Freie Tastenbelegung
-- 🇬🇧 Englische Sprache (Optionen → Spiel)
-- 🏆 20 Erfolge, 🔬 Forschungsbaum mit 12 Technologien, 📜 Ereignisse mit Entscheidungen
-- 🎵 Musik passt sich an (Tag, Nacht, Krieg, Mond)
-- 📦 Installer mit Startmenü-/Desktop-Verknüpfung und Deinstallation
+**Grafik**
+- 🧱 Echte Oberflächentexturen auf Fassaden, Dächern, Straßen, Blech, Gras, Fels und Sand
+- ⛰️ Berge, Steilküsten und hügeligere Inseln (neue Spiele)
+- 🏘️ Häuser mit eigenen Farbtönen und Räumen hinter den Fenstern
+- 🌳 Freie Flächen in der Stadt werden zu Plätzen, Gärten, Spielplätzen, Parkplätzen und Lagerhöfen
+- 🛣️ Ruhigere Straßen mit Gehwegen und Zebrastreifen statt greller Leuchtlinien
+- 🌑 Mond mit Wohnkuppeln, Röhrengängen, echten Kratern, Sternenhimmel und Erde
+
+**Bedienung**
+- 📜 Ereignisse als Karte am Rand – das Spiel läuft weiter
+- 🔔 Meldungen links mit Protokoll
+- 📦 Lagerübersicht mit Trend-Pfeilen und Mangel-Anzeige
+- 🎥 Kamera neigen: mittlere Maustaste ziehen
+
+**Spiel**
+- 16 Ereignisse plus 4 Folgeereignisse, 4 neue Technologien
+- Wirtschaft knapper: Schiffe und große Städte kosten Unterhalt, Schulden bremsen die Produktion
+
+Alte Spielstände funktionieren weiter und behalten ihre bisherige Karte.
 
 **Download:** `NovaArchipel-Setup.exe` (Installer) oder `NovaArchipel.exe` (direkt startbar).
-Bestehende Installationen aktualisieren sich beim Start automatisch.

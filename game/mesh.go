@@ -162,6 +162,10 @@ const (
 	MatTerrain = 6
 	MatMetal   = 7
 	MatWaterP  = 8 // Wasserbecken
+	MatAsphalt = 12
+	MatPave    = 13
+	MatPaint   = 14 // Fahrbahnmarkierung
+	MatDome    = 15 // Druckkuppel (Mond)
 )
 
 // ---------------------------------------------------------------- Mesh-Bau
@@ -195,9 +199,15 @@ func (b *MB) vert(p, n V3, c RGB, mat int) uint32 {
 
 // sRGB -> linear
 func srgb(v uint8) float32 {
-	f := float64(v) / 255
-	return float32(math.Pow(f, 2.2))
+	return srgbLUT[v]
 }
+
+var srgbLUT = func() (t [256]float32) {
+	for i := range t {
+		t[i] = float32(math.Pow(float64(i)/255, 2.2))
+	}
+	return
+}()
 
 func (b *MB) Tri(a, c, d V3, col RGB, mat int) {
 	n := c.Sub(a).Cross(d.Sub(a)).Norm()

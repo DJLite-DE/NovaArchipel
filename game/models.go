@@ -502,7 +502,7 @@ func TreeModel(kind int) *MB {
 	case 0: // Laubbaum
 		b.Cone(0, 0, 0.05, 0.03, 0, 0.35, 6, hex(0x6a4a30), MatMatte, false)
 		b.Sphere(0, 0.55, 0, 0.3, 0.28, 0.3, 0, 1, 6, 9, hex(0x3f7f30), MatLeaf)
-		b.Sphere(0.12, 0.72, 0.05, 0.18, 0.16, 0.18, 0, 1, 5, 8, hex(0x4f9238), MatLeaf)
+		b.Sphere(0.12, 0.72, 0.05, 0.18, 0.16, 0.18, 0, 1, 5, 8, hex(0x4a8436), MatLeaf)
 	case 1: // Nadelbaum
 		b.Cyl(0, 0, 0.04, 0, 0.2, 5, hex(0x5a3e28), MatMatte, false)
 		for i := 0; i < 3; i++ {
@@ -511,9 +511,9 @@ func TreeModel(kind int) *MB {
 			b.Cone(0, 0, r, 0.0, y, y+0.45, 9, hex(0x2f6a3a).Mul(0.9+float64(i)*0.08), MatLeaf, false)
 		}
 	case 2: // Zukunftsbaum (schlank, schirmförmig)
-		b.Cone(0, 0, 0.04, 0.025, 0, 0.8, 6, hex(0xd8d0c0), MatMatte, false)
-		b.Sphere(0, 0.85, 0, 0.36, 0.12, 0.36, 0, 1, 5, 12, hex(0x3f8a50), MatLeaf)
-		b.Sphere(0, 0.95, 0, 0.22, 0.08, 0.22, 0, 1, 4, 10, hex(0x5fb060), MatLeaf)
+		b.Cone(0, 0, 0.04, 0.025, 0, 0.8, 6, hex(0x7a6650), MatMatte, false)
+		b.Sphere(0, 0.85, 0, 0.36, 0.12, 0.36, 0, 1, 5, 12, hex(0x3c7440), MatLeaf)
+		b.Sphere(0, 0.95, 0, 0.22, 0.08, 0.22, 0, 1, 4, 10, hex(0x507f42), MatLeaf)
 	case 3: // Felsen
 		b.Sphere(0, 0, 0, 0.3, 0.22, 0.25, 0.3, 1, 4, 7, hex(0x8a857c), MatMatte)
 		b.Sphere(0.22, 0, 0.1, 0.18, 0.15, 0.16, 0.3, 1, 3, 6, hex(0x9a948a), MatMatte)
@@ -1184,8 +1184,10 @@ func kenneyBuilding(b *MB, t, v, tier int) bool {
 	}
 	h := b.Kenney(key, mrg, mrg, W-2*mrg, H-2*mrg, 0.05, rot, maxH, accentTo(acc, t == BHouse && tier == 2))
 	// futuristische Akzente
-	b.Box(0.06, 0.05, 0.06, W-0.06, 0.09, 0.1, acc, MatEmit)
-	b.Box(0.06, 0.05, H-0.1, W-0.06, 0.09, H-0.06, acc, MatEmit)
+	if t != BHouse {
+		b.Box(0.06, 0.05, 0.06, W-0.06, 0.07, 0.085, acc, MatPaint)
+		b.Box(0.06, 0.05, H-0.085, W-0.06, 0.07, H-0.06, acc, MatPaint)
+	}
 	if t == BHouse {
 		if tier >= 1 {
 			b.Cyl(W*0.5+0.25, H*0.5-0.2, 0.012, h, h+0.5+0.3*float64(tier), 4, mLight, MatMetal, false)

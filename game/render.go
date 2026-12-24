@@ -496,6 +496,10 @@ func init() {
 			g.H = u16()
 			g.Data = d[p : p+g.W*g.H]
 			p += g.W * g.H
+			// kleine Schrift: Zeichen dürfen nicht ineinanderlaufen (z. B. „t:“)
+			if f.Size <= 14 && g.W > 0 && g.Adv < g.XOff+g.W {
+				g.Adv = g.XOff + g.W
+			}
 			f.G[r] = g
 		}
 		Fonts = append(Fonts, f)

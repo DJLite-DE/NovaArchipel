@@ -1,10 +1,10 @@
 package game
 
 import (
-	"time"
 	"math"
 	"math/rand"
 	"strconv"
+	"time"
 )
 
 func itoa(i int) string { return strconv.Itoa(i) }
@@ -150,6 +150,13 @@ type Game struct {
 	TaxBuff    float64
 	EvT        float64
 	Event0     *GameEvent `json:"-"`
+	Event0T    float64
+	NextEv     string // vorgemerktes Folgeereignis
+	NextEvT    float64
+	evSeen     []int
+	Log        []LogEntry
+	debtT      float64
+	Fin        Finance // Einnahmen und Ausgaben des letzten Schritts
 	Stats      GameStats
 	achT       float64
 	noUndo     bool
@@ -258,6 +265,10 @@ func (g *Game) Notify(s string, c RGB) {
 		PlaySfx(SfxNotify)
 	}
 	g.Notifs = append(g.Notifs, Notif{s, 7, c})
+	g.Log = append(g.Log, LogEntry{s, c, g.Day, g.Hour})
+	if len(g.Log) > 60 {
+		g.Log = g.Log[len(g.Log)-60:]
+	}
 	if len(g.Notifs) > 4 {
 		g.Notifs = g.Notifs[1:]
 	}
@@ -754,6 +765,15 @@ func (g *Game) Update(dt float64) {
 	}
 }
 
+type Finance struct{ Tax, Upkeep, Ships, Admin, Tourism float64 }
+
+func (g *Game) needMul() float64 {
+	if g.HasTech(TechKreislauf) {
+		return 0.85
+	}
+	return 1
+}
+
 func (g *Game) weather(dt float64) {
 	if Opt.DayNight {
 		g.Hour += dt * 24 / (float64(imax(1, Opt.DayLength)) * 60)
@@ -800,6 +820,7 @@ func (g *Game) step(dt float64) {
 	g.weather(dt)
 	g.recordHistory()
 	g.updateEvents(dt)
+	g.Fin = Finance{}
 	g.stepRegion(dt)
 	pop, bal := g.Pop, g.Balance
 	if g.Other != nil {
@@ -812,6 +833,29 @@ func (g *Game) step(dt float64) {
 		g.swapRegion()
 	}
 	g.Pop, g.Balance = pop, bal
+	if g.Mode != ModeTutorial {
+		// Verwaltung großer Städte kostet mehr
+		if t := pop[0] + pop[1] + pop[2]; t > 200 {
+			g.Fin.Admin = float64(t-200) * 0.55 * g.dm(0.6, 1, 1.3)
+		}
+		if g.HasTech(TechTourismus) {
+			for _, b := range g.allBuildingsAllRegions() {
+				if b.T == BKontor && b.Own == 0 {
+					g.Fin.Tourism += 45
+				}
+			}
+		}
+		d := g.Fin.Tourism - g.Fin.Admin
+		g.Balance += d
+		g.Credits += d * dt / 60
+		if g.debtT > 0 {
+			g.debtT -= dt
+		}
+		if g.Credits < 0 && g.debtT <= 0 {
+			g.debtT = 180
+			g.Notify("Deine Kasse ist im Minus! Die Produktion sinkt um 30 %, bis die Schulden bezahlt sind.", cRed)
+		}
+	}
 	g.updateRockets(dt)
 	for t := 0; t < NumTiers; t++ {
 		if g.Pop[t] > g.MaxPop[t] {
@@ -900,13 +944,25 @@ func (g *Game) stepRegion(dt float64) {
 			I.Pop[b.Tier] += int(b.Res)
 		}
 	}
+	if g.Mode != ModeTutorial {
+		for _, s := range g.Ships {
+			if s.Kind == 0 {
+				c := 10.0
+				if s.War {
+					c = 30
+				}
+				g.Fin.Ships += c * g.dm(0.75, 1, 1.25)
+				upkeep += c * g.dm(0.75, 1, 1.25)
+			}
+		}
+	}
 	income := 0.0
 	// Produktion
 	for _, b := range g.B {
 		bt := &BTypes[b.T]
 		b.Anim += dt
 		if b.Constr > 0 {
-			b.Constr -= dt / BuildTime(b.T)
+			b.Constr -= dt / BuildTime(b.T) * map[bool]float64{true: 1.67, false: 1}[g.HasTech(TechModulbau)]
 			if b.Constr <= 0 {
 				b.Constr = 0
 				g.Event(GEvent{Kind: EvBuilt, X: float64(b.X) + float64(bt.W)/2, Y: b.BaseY, Z: float64(b.Y) + float64(bt.H)/2, S: float64(bt.W)})
@@ -1005,7 +1061,7 @@ func (g *Game) stepRegion(dt float64) {
 		}
 		for _, nd := range Tiers[b.Tier].Needs {
 			if nd.Good >= 0 {
-				demand[b.Isl][nd.Good] += b.Res * nd.Rate * dt / 60
+				demand[b.Isl][nd.Good] += b.Res * nd.Rate * dt / 60 * g.needMul()
 			}
 		}
 	}
@@ -1112,6 +1168,8 @@ func (g *Game) stepRegion(dt float64) {
 		}
 	}
 	g.Balance = income - upkeep
+	g.Fin.Tax += income
+	g.Fin.Upkeep += upkeep
 	if !g.OnMoon() {
 		g.Balance += g.treatyIncome()
 	}
@@ -1530,8 +1588,8 @@ var Quests = []QuestDef{
 	}, 2000},
 	{"Vernetzt", "Errichte ein Komm-Zentrum in der Nähe deiner Wohnmodule.", func(g *Game) (int, int) { return g.count(BKomm), 1 }, 2000},
 	{"Wachsende Kolonie", "Erreiche 60 Arbeiter – dann können Bewohner zu Technikern aufsteigen.", func(g *Game) (int, int) { return g.MaxPop[TArbeiter], 60 }, 3000},
-	{"Die Techniker kommen", "Erfülle alle Bedürfnisse der Arbeiter, damit 40 Techniker einziehen.", func(g *Game) (int, int) { return g.MaxPop[TTechniker], 40 }, 5000},
-	{"Expansion", "Gründe mit einem Frachtgleiter einen zweiten Kontor auf einer anderen Insel.", func(g *Game) (int, int) { return g.count(BKontor), 2 }, 4000},
+	{"Die Techniker kommen", "Erfülle alle Bedürfnisse der Arbeiter, damit 40 Techniker einziehen.", func(g *Game) (int, int) { return g.MaxPop[TTechniker], 40 }, 3500},
+	{"Expansion", "Gründe mit einem Frachtgleiter einen zweiten Kontor auf einer anderen Insel.", func(g *Game) (int, int) { return g.count(BKontor), 2 }, 3000},
 	{"Seehandel", "Richte eine aktive Handelsroute zwischen zwei Kontoren ein.", func(g *Game) (int, int) {
 		for _, s := range g.Ships {
 			if s.Route.Active {
@@ -1539,10 +1597,10 @@ var Quests = []QuestDef{
 			}
 		}
 		return 0, 1
-	}, 4000},
-	{"Hochtechnologie", "Erreiche 120 Techniker – die Ingenieure warten.", func(g *Game) (int, int) { return g.MaxPop[TTechniker], 120 }, 8000},
-	{"Ingenieurskunst", "Erreiche 60 Ingenieure.", func(g *Game) (int, int) { return g.MaxPop[TIngenieure], 60 }, 15000},
-	{"Metropole der Zukunft", "Erreiche 300 Ingenieure und mache Nova Archipel zur Metropole.", func(g *Game) (int, int) { return g.Pop[TIngenieure], 300 }, 50000},
+	}, 2500},
+	{"Hochtechnologie", "Erreiche 120 Techniker – die Ingenieure warten.", func(g *Game) (int, int) { return g.MaxPop[TTechniker], 120 }, 5000},
+	{"Ingenieurskunst", "Erreiche 60 Ingenieure.", func(g *Game) (int, int) { return g.MaxPop[TIngenieure], 60 }, 7000},
+	{"Metropole der Zukunft", "Erreiche 300 Ingenieure und mache Nova Archipel zur Metropole.", func(g *Game) (int, int) { return g.Pop[TIngenieure], 300 }, 25000},
 }
 
 func (g *Game) checkQuests() {
@@ -1622,11 +1680,11 @@ func NewCustomGame(seed int, mo MapOptions, diff, rivals int) *Game {
 // ---------------------------------------------------------------- Rückgängig (Strg+Z)
 
 type UndoAct struct {
-	Kind       int // 0 gebaut, 1 abgerissen
-	T, X, Y    int
-	Isl, Tier  int
-	Ref        [3]float64
-	At         float64
+	Kind      int // 0 gebaut, 1 abgerissen
+	T, X, Y   int
+	Isl, Tier int
+	Ref       [3]float64
+	At        float64
 }
 
 func (g *Game) pushUndo(a UndoAct) {

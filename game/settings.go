@@ -44,9 +44,10 @@ type Settings struct {
 	Grain        bool
 	HeightFog    bool
 	GodRays      bool
+	Textures     bool
 	KenneyModels bool
-	Keys map[string]int
-	Lang string
+	Keys         map[string]int
+	Lang         string
 	Life         bool
 	GroundDetail bool
 }
@@ -66,22 +67,22 @@ func (s *Settings) ApplyPreset(p int) {
 	s.Preset = p
 	switch p {
 	case 0:
-		s.GodRays = false
+		s.GodRays, s.Textures = false, false
 		s.Life, s.GroundDetail = false, false
 		s.Reflections, s.Particles, s.Traffic, s.DOF, s.Grain, s.HeightFog = false, false, false, false, false, false
 		s.ShadowRes, s.ShadowSoft, s.MSAA, s.RenderScale, s.SSAO, s.Bloom, s.Clouds, s.TreeDensity, s.ViewDist = 1024, 0, 0, 0.75, false, false, false, 0, 0
 	case 1:
-		s.GodRays = false
+		s.GodRays, s.Textures = false, true
 		s.Life, s.GroundDetail = true, false
 		s.Reflections, s.Particles, s.Traffic, s.DOF, s.Grain, s.HeightFog = false, true, true, false, false, true
 		s.ShadowRes, s.ShadowSoft, s.MSAA, s.RenderScale, s.SSAO, s.Bloom, s.Clouds, s.TreeDensity, s.ViewDist = 2048, 1, 2, 1, false, true, true, 1, 1
 	case 2:
-		s.GodRays = true
+		s.GodRays, s.Textures = true, true
 		s.Life, s.GroundDetail = true, true
 		s.Reflections, s.Particles, s.Traffic, s.DOF, s.Grain, s.HeightFog = true, true, true, false, false, true
 		s.ShadowRes, s.ShadowSoft, s.MSAA, s.RenderScale, s.SSAO, s.Bloom, s.Clouds, s.TreeDensity, s.ViewDist = 2048, 1, 4, 1, true, true, true, 1, 1
 	case 3:
-		s.GodRays = true
+		s.GodRays, s.Textures = true, true
 		s.Life, s.GroundDetail = true, true
 		s.Reflections, s.Particles, s.Traffic, s.DOF, s.Grain, s.HeightFog = true, true, true, true, true, true
 		s.ShadowRes, s.ShadowSoft, s.MSAA, s.RenderScale, s.SSAO, s.Bloom, s.Clouds, s.TreeDensity, s.ViewDist = 4096, 2, 8, 1.25, true, true, true, 2, 2

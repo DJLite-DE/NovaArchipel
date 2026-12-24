@@ -177,8 +177,14 @@ func (g *Game) recordHistory() {
 }
 
 // Produktion und Verbrauch pro Minute über alle eigenen Inseln
-func (g *Game) goodRates() (prod, cons [NumGoods]float64) {
+func (g *Game) goodRates() (prod, cons [NumGoods]float64) { return g.goodRatesOn(-1) }
+
+// … nur für eine Insel (isl < 0: alle)
+func (g *Game) goodRatesOn(isl int) (prod, cons [NumGoods]float64) {
 	for _, b := range g.B {
+		if isl >= 0 && b.Isl != isl {
+			continue
+		}
 		bt := &BTypes[b.T]
 		if b.Constr > 0 || b.Fire > 0 {
 			continue
@@ -186,7 +192,7 @@ func (g *Game) goodRates() (prod, cons [NumGoods]float64) {
 		if b.T == BHouse {
 			for _, nd := range Tiers[b.Tier].Needs {
 				if nd.Good >= 0 {
-					cons[nd.Good] += b.Res * nd.Rate
+					cons[nd.Good] += b.Res * nd.Rate * g.needMul()
 				}
 			}
 			continue
@@ -275,16 +281,14 @@ func (g *Game) drawStats(c *Canvas) {
 			return [3]float64{h.Credits, -1, -1}
 		}, []RGB{cGold}, []string{"Credits"})
 	case 2:
-		upkeep := 0.0
-		for _, b := range g.B {
-			upkeep += float64(BTypes[b.T].Upkeep)
-		}
 		tr := g.treatyIncome()
-		income := g.Balance - tr + upkeep
 		rows := [][2]string{
-			{"Steuern der Bürger", Tf("+%s /min", fmtNum(int(income)))},
+			{"Steuern der Bürger", Tf("+%s /min", fmtNum(int(g.Fin.Tax)))},
 			{"Handelsabkommen", Tf("+%s /min", fmtNum(int(tr)))},
-			{"Unterhalt der Gebäude", Tf("-%s /min", fmtNum(int(upkeep)))},
+			{"Tourismus", Tf("+%s /min", fmtNum(int(g.Fin.Tourism)))},
+			{"Unterhalt der Gebäude", Tf("-%s /min", fmtNum(int(g.Fin.Upkeep-g.Fin.Ships)))},
+			{"Unterhalt der Schiffe", Tf("-%s /min", fmtNum(int(g.Fin.Ships)))},
+			{"Verwaltung (ab 200 Einwohnern)", Tf("-%s /min", fmtNum(int(g.Fin.Admin)))},
 			{"Bilanz", Tf("%+d /min", int(g.Balance))},
 		}
 		y := y0 + 10
@@ -301,9 +305,9 @@ func (g *Game) drawStats(c *Canvas) {
 			}
 			c.Text(f, x0, y, r[0], cText)
 			c.TextR(f, x0+520, y, r[1], col)
-			y += 40
+			y += 34
 		}
-		y += 20
+		y += 16
 		ships, war := 0, 0
 		for _, s := range g.Ships {
 			if s.Kind == 0 {
@@ -323,7 +327,7 @@ func (g *Game) drawStats(c *Canvas) {
 		for _, r := range info {
 			c.Text(FNormal, x0, y, r[0], cDim)
 			c.TextR(FNormal, x0+520, y, r[1], cText)
-			y += 32
+			y += 28
 		}
 	}
 }

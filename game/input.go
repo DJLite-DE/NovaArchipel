@@ -152,4 +152,3 @@ func VKName(vk int) string {
 	}
 	return T("Taste ") + itoa(vk)
 }
-

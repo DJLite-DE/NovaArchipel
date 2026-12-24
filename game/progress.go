@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // ================================================================ Forschung
@@ -29,6 +30,10 @@ const (
 	TechAutomation
 	TechHandel
 	TechMetropole
+	TechModulbau
+	TechKreislauf
+	TechNetz
+	TechTourismus
 	NumTechs
 )
 
@@ -45,6 +50,10 @@ var Techs = [NumTechs]Tech{
 	{"Vollautomation", "weitere +15 % Produktion", 110, TechEnergie},
 	{"Interstellarer Handel", "+50 % Einnahmen aus Handelsabkommen", 90, TechSteuern},
 	{"Metropolenplanung", "+15 % Steuern und Bürger steigen schneller auf", 150, TechAutomation},
+	{"Modulbauweise", "Gebäude sind 40 % schneller fertig", 30, -1},
+	{"Ressourcenkreislauf", "Bewohner verbrauchen 15 % weniger Waren", 65, TechSozial},
+	{"Forschungsnetzwerk", "+30 % Forschungspunkte", 45, TechModulbau},
+	{"Archipel-Tourismus", "+45 Credits/min je Kolonie", 85, TechNetz},
 }
 
 func (g *Game) HasTech(t int) bool { return t >= 0 && t < NumTechs && g.Tech[t] }
@@ -60,6 +69,9 @@ func (g *Game) prodMul() float64 {
 	if g.Buff > 0 {
 		m *= g.BuffMul
 	}
+	if g.Credits < 0 {
+		m *= 0.7 // Schulden: Zulieferer arbeiten nur noch auf Sparflamme
+	}
 	return m
 }
 
@@ -70,6 +82,9 @@ func (g *Game) researchRate() float64 {
 		if b.Own == 0 && b.T == BLabor && b.Constr == 0 && b.Status == StOK {
 			r += 2
 		}
+	}
+	if g.HasTech(TechNetz) {
+		r *= 1.3
 	}
 	return r
 }
@@ -110,7 +125,8 @@ func (g *Game) drawResearch(c *Canvas) {
 	}
 	cols := 4
 	cw := (pw - 48 - (cols-1)*12) / cols
-	chh := 150
+	rows := (NumTechs + cols - 1) / cols
+	chh := (ph-86-16)/rows - 12
 	for t := 0; t < NumTechs; t++ {
 		tc := &Techs[t]
 		x := px + 24 + (t%cols)*(cw+12)
@@ -189,6 +205,54 @@ var gameEvents = []GameEvent{
 	{"Investoren von der Erde", "Eine Investorengruppe will in deine Kolonie einsteigen und fordert einen Teil der Einnahmen.", []EventChoice{
 		{"Annehmen (+8.000 Credits, -10 % Steuern für 10 Minuten)", func(g *Game) { g.Credits += 8000; g.TaxBuff = -600 }, nil},
 		{"Ablehnen", func(g *Game) {}, nil}}},
+	{"Unbekanntes Signal", "Ein Langstreckensensor empfängt ein schwaches Signal aus dem offenen Meer.", []EventChoice{
+		{"Drohne losschicken (800 Credits)", func(g *Game) { g.Credits -= 800; g.follow("Das Wrack der Elysium", 100) }, payOK(800)},
+		{"Ignorieren", func(g *Game) {}, nil}}},
+	{"Gleiter-Rennen", "Die Piloten der Inseln möchten ein Rennen rund um das Archipel austragen.", []EventChoice{
+		{"Preisgeld stiften (1.500 Credits)", func(g *Game) { g.Credits -= 1500; g.follow("Siegerehrung", 90) }, payOK(1500)},
+		{"Zu gefährlich", func(g *Game) {}, nil}}},
+	{"Algenblüte", "Warmes Wasser lässt vor der Küste Unmengen an Algen wachsen.", []EventChoice{
+		{"Ernten (+40 Algen)", func(g *Game) { g.addToKontor(GAlgen, 40) }, nil},
+		{"Erforschen (+12 Forschungspunkte)", func(g *Game) { g.RP += 12 }, nil}}},
+	{"Fachkräftemangel", "Den Betrieben fehlen ausgebildete Leute. Ein Ausbildungszentrum würde helfen.", []EventChoice{
+		{"Ausbildung fördern (3.500 Credits, +15 % Produktion für 10 Minuten)", func(g *Game) { g.Credits -= 3500; g.setBuff(1.15, 600) }, payOK(3500)},
+		{"Abwarten (-10 % Produktion für 5 Minuten)", func(g *Game) { g.setBuff(0.9, 300) }, nil}}},
+	{"Softwarefehler im Hafen", "Die Kransteuerung meldet merkwürdige Fehler. Noch läuft alles.", []EventChoice{
+		{"Experten rufen (1.200 Credits)", func(g *Game) { g.Credits -= 1200 }, payOK(1200)},
+		{"Wird schon gutgehen", func(g *Game) {
+			if g.rng.Float64() < 0.6 {
+				g.follow("Systemausfall", 120)
+			}
+		}, nil}}},
+	{"Alte Samenbank", "Taucher haben eine versiegelte Samenbank aus dem Jahr 2041 gefunden.", []EventChoice{
+		{"Aussäen (+25 Kaffeebohnen, +25 Biofasern)", func(g *Game) { g.addToKontor(GKaffee, 25); g.addToKontor(GFasern, 25) }, nil},
+		{"Den Forschern geben (+18 Forschungspunkte)", func(g *Game) { g.RP += 18 }, nil}}},
+	{"Sturmflüchtlinge", "Ein Boot mit Familien von einer überfluteten Nachbarinsel bittet um Hilfe.", []EventChoice{
+		{"Aufnehmen (-20 Nahrung, -20 Reinwasser, +15 % Steuern für 5 Minuten)", func(g *Game) {
+			g.addToKontor(GNahrung, -20)
+			g.addToKontor(GWasser, -20)
+			g.TaxBuff = 300
+		}, func(g *Game) bool { return g.kontorStock(GNahrung) >= 20 && g.kontorStock(GWasser) >= 20 }},
+		{"Weiterfahrt bezahlen (600 Credits)", func(g *Game) { g.Credits -= math.Min(600, math.Max(0, g.Credits)) }, nil}}},
+	{"Lichtkunst am Hafen", "Eine Künstlerin will die Hafenanlage in ein leuchtendes Kunstwerk verwandeln.", []EventChoice{
+		{"Fördern (1.800 Credits)", func(g *Game) { g.Credits -= 1800; g.follow("Ein Besuchermagnet", 150) }, payOK(1800)},
+		{"Ablehnen", func(g *Game) {}, nil}}},
+}
+
+// Folgeereignisse: treten nur nach einer passenden Entscheidung ein
+var chainEvents = []GameEvent{
+	{"Das Wrack der Elysium", "Die Drohne hat das Wrack des Forschungsschiffs Elysium gefunden. Für eine Bergung bleibt nur Zeit für eine Sache.", []EventChoice{
+		{"Fracht bergen (+25 Stahl, +15 Mikrochips)", func(g *Game) { g.addToKontor(GStahl, 25); g.addToKontor(GChips, 15) }, nil},
+		{"Datenspeicher sichern (+40 Forschungspunkte)", func(g *Game) { g.RP += 40 }, nil}}},
+	{"Siegerehrung", "Das Rennen war ein voller Erfolg! Tausende wollen die Siegerehrung sehen.", []EventChoice{
+		{"Freier Eintritt (+15 % Steuern für 5 Minuten)", func(g *Game) { g.TaxBuff = 300 }, nil},
+		{"Tickets verkaufen (+2.600 Credits)", func(g *Game) { g.Credits += 2600 }, nil}}},
+	{"Systemausfall", "Der ignorierte Softwarefehler hat die Kransteuerung lahmgelegt.", []EventChoice{
+		{"Notfallteam (2.500 Credits)", func(g *Game) { g.Credits -= 2500 }, payOK(2500)},
+		{"Aussitzen (-30 % Produktion für 4 Minuten)", func(g *Game) { g.setBuff(0.7, 240) }, nil}}},
+	{"Ein Besuchermagnet", "Das Lichtkunstwerk zieht Gäste von allen Inseln an.", []EventChoice{
+		{"Abendmarkt eröffnen (+3.500 Credits)", func(g *Game) { g.Credits += 3500 }, nil},
+		{"Kunstschule gründen (+25 Forschungspunkte)", func(g *Game) { g.RP += 25 }, nil}}},
 }
 
 func (g *Game) setBuff(mul, sec float64) {
@@ -198,10 +262,52 @@ func (g *Game) setBuff(mul, sec float64) {
 func (g *Game) addToKontor(gd, n int) {
 	for _, I := range g.Islands {
 		if I.Owned {
-			I.Stock[gd] = math.Min(float64(I.Cap), I.Stock[gd]+float64(n))
+			I.Stock[gd] = math.Max(0, math.Min(float64(I.Cap), I.Stock[gd]+float64(n)))
 			return
 		}
 	}
+}
+
+// Bestand der Insel, auf die addToKontor wirkt
+func (g *Game) kontorStock(gd int) float64 {
+	for _, I := range g.Islands {
+		if I.Owned {
+			return I.Stock[gd]
+		}
+	}
+	return 0
+}
+
+// Folgeereignis vormerken
+func (g *Game) follow(title string, sec float64) { g.NextEv, g.NextEvT = title, sec }
+
+const eventTime = 150 // Sekunden Bedenkzeit
+
+func (g *Game) startEvent(e GameEvent) {
+	g.Event0, g.Event0T = &e, eventTime
+	PlaySfx(SfxNotify)
+}
+
+func (g *Game) chooseEvent(k int) {
+	e := g.Event0
+	if e == nil || k < 0 || k >= len(e.Choices) {
+		return
+	}
+	ch := e.Choices[k]
+	if ch.OK != nil && !ch.OK(g) {
+		return
+	}
+	g.Event0 = nil
+	// Ereignisse betreffen immer die Erde
+	moon := g.Reg == 1
+	if moon {
+		g.swapRegion()
+	}
+	ch.Apply(g)
+	if moon {
+		g.swapRegion()
+	}
+	g.Notify(T(e.Title)+": "+T(ch.Label), cDim)
 }
 
 func (g *Game) updateEvents(dt float64) {
@@ -214,7 +320,31 @@ func (g *Game) updateEvents(dt float64) {
 		g.TaxBuff = math.Min(0, g.TaxBuff+dt)
 	}
 	g.RP += g.researchRate() * dt / 60
-	if g.Mode == ModeTutorial || g.Event0 != nil || g.ownedIslands() == 0 {
+	if g.Mode == ModeTutorial {
+		return
+	}
+	if g.Event0 != nil {
+		// keine Antwort: die letzte Möglichkeit gilt
+		g.Event0T -= dt
+		if g.Event0T <= 0 {
+			g.chooseEvent(len(g.Event0.Choices) - 1)
+		}
+		return
+	}
+	if g.NextEv != "" {
+		g.NextEvT -= dt
+		if g.NextEvT > 0 {
+			return
+		}
+		for _, e := range chainEvents {
+			if e.Title == g.NextEv {
+				g.startEvent(e)
+			}
+		}
+		g.NextEv = ""
+		return
+	}
+	if g.ownedIslands() == 0 && g.Reg == 0 {
 		return
 	}
 	if g.EvT == 0 {
@@ -223,10 +353,26 @@ func (g *Game) updateEvents(dt float64) {
 	g.EvT -= dt
 	if g.EvT <= 0 {
 		g.EvT = 420 + g.rng.Float64()*420
-		e := gameEvents[g.rng.Intn(len(gameEvents))]
-		g.Event0 = &e
-		PlaySfx(SfxNotify)
+		// keines der letzten acht Ereignisse wiederholen
+		k := g.rng.Intn(len(gameEvents))
+		for contains(g.evSeen, k) {
+			k = (k + 1) % len(gameEvents)
+		}
+		g.evSeen = append(g.evSeen, k)
+		if len(g.evSeen) > 8 {
+			g.evSeen = g.evSeen[1:]
+		}
+		g.startEvent(gameEvents[k])
 	}
+}
+
+func contains(l []int, v int) bool {
+	for _, x := range l {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *Game) taxMul() float64 {
@@ -245,34 +391,139 @@ func (g *Game) taxMul() float64 {
 	return m
 }
 
+// Ereigniskarte am linken Rand – das Spiel läuft weiter
 func (g *Game) drawEvent(c *Canvas) {
 	e := g.Event0
-	if e == nil {
+	if e == nil || g.DialogOpen() {
 		return
 	}
 	u := g.UI
-	c.FillRect(0, 0, c.W, c.H, RGB{2, 6, 12}, 120)
-	pw := 560
-	lines := WrapText(FNormal, e.Text, pw-60)
-	ph := 140 + len(lines)*24 + len(e.Choices)*48
-	px, py := c.W/2-pw/2, c.H/2-ph/2
-	u.panel(c, px, py, pw, ph)
-	c.FillRect(px+14, py, pw-28, 3, cGold, 255)
-	c.Text(FSmall, px+28, py+18, "EREIGNIS", cGold)
-	c.TextS(FSerif, px+28, py+36, e.Title, cText)
-	for i, l := range lines {
-		c.Text(FNormal, px+28, py+78+i*24, l, RGB{215, 225, 240})
+	w := 300
+	x, y := 12, u.leftY
+	lines := WrapText(FSmall, e.Text, w-28)
+	split := func(s string) (string, string) {
+		s = T(s)
+		if i := strings.Index(s, " ("); i > 0 {
+			return s[:i], strings.TrimSuffix(s[i+2:], ")")
+		}
+		return s, ""
 	}
-	y := py + 96 + len(lines)*24
+	h := 52 + len(lines)*17 + 14
+	var subs [][]string
 	for _, ch := range e.Choices {
+		_, sub := split(ch.Label)
+		var sl []string
+		if sub != "" {
+			sl = WrapText(FSmall, sub, w-48)
+		}
+		subs = append(subs, sl)
+		h += 34 + len(sl)*16 + 6
+	}
+	u.panel(c, x, y, w, h)
+	c.FillRect(x+10, y, w-20, 3, cGold, 255)
+	c.Text(FSmall, x+14, y+9, "EREIGNIS", cGold)
+	c.TextR(FSmall, x+w-14, y+9, Tf("noch %d:%02d", int(g.Event0T)/60, int(g.Event0T)%60), cDim)
+	c.TextS(FBold, x+14, y+25, e.Title, cText)
+	yy := y + 50
+	for _, l := range lines {
+		c.Text(FSmall, x+14, yy, l, RGB{205, 216, 232})
+		yy += 17
+	}
+	yy += 6
+	for k, ch := range e.Choices {
 		ok := ch.OK == nil || ch.OK(g)
-		if u.button(c, px+28, y, pw-56, 38, ch.Label, ok) {
-			ch.Apply(g)
-			g.Event0 = nil
-			PlaySfx(SfxClick)
+		head, _ := split(ch.Label)
+		bh := 34 + len(subs[k])*16
+		if u.button(c, x+12, yy, w-24, bh, "", ok) {
+			g.chooseEvent(k)
+			u.leftY += h + 10
 			return
 		}
-		y += 48
+		col := cText
+		if !ok {
+			col = RGB{110, 120, 135}
+		}
+		c.Text(FNormal, x+24, yy+6, head, col)
+		for i, l := range subs[k] {
+			c.Text(FSmall, x+24, yy+28+i*16, l, cDim)
+		}
+		yy += bh + 6
+	}
+	bar(c, x+12, y+h-10, w-24, 4, g.Event0T/eventTime, cGold)
+	u.leftY = y + h + 10
+}
+
+// ---------------------------------------------------------------- Meldungen am Rand + Protokoll
+
+type LogEntry struct {
+	Text string
+	Col  RGB
+	Day  int
+	Hour float64
+}
+
+func (g *Game) drawNotifs(c *Canvas) {
+	u := g.UI
+	x := 12
+	bottom := c.H - (62 + (NumGoods+1)/2*26 + 4) - 12 - 10
+	if g.currentIsland() == nil {
+		bottom = c.H - 20
+	}
+	// Protokoll-Schalter
+	bw := 118
+	by := bottom - 26
+	if by < u.leftY {
+		return
+	}
+	if u.button(c, x, by, bw, 24, "", true) {
+		u.ShowLog = !u.ShowLog
+	}
+	c.Text(FSmall, x+10, by+4, Tf("Meldungen (%d)", len(g.Log)), cDim)
+	u.panels = append(u.panels, [4]int{x, by, bw, 24})
+	if u.ShowLog {
+		w, h := 420, imin(330, by-u.leftY-8)
+		if h < 90 {
+			h = 90
+		}
+		ly := by - h - 6
+		u.panel(c, x, ly, w, h)
+		yy := ly + h - 26
+		for i := len(g.Log) - 1; i >= 0 && yy > ly+6; i-- {
+			e := g.Log[i]
+			ls := WrapText(FSmall, e.Text, w-120)
+			yy -= (len(ls) - 1) * 16
+			if yy < ly+6 {
+				break
+			}
+			c.Text(FSmall, x+12, yy, Tf("Tag %d %02d:%02d", e.Day+1, int(e.Hour), int(e.Hour*60)%60), RGB{120, 135, 155})
+			for k, l := range ls {
+				c.Text(FSmall, x+104, yy+k*16, l, e.Col)
+			}
+			yy -= 21
+		}
+		return
+	}
+	// die neuesten Meldungen darüber
+	yy := by - 6
+	for i := len(g.Notifs) - 1; i >= 0; i-- {
+		n := g.Notifs[i]
+		a := int(clampf(n.T, 0, 1) * 255)
+		ls := WrapText(FSmall, n.Text, 330)
+		hh := len(ls)*17 + 9
+		yy -= hh
+		if yy < u.leftY {
+			break
+		}
+		w := 0
+		for _, l := range ls {
+			w = imax(w, TextW(FSmall, l))
+		}
+		c.RoundRect(x, yy, w+26, hh, 6, RGB{8, 13, 22}, a*205/255)
+		c.FillRect(x, yy+3, 3, hh-6, n.Col, a)
+		for k, l := range ls {
+			c.TextA(FSmall, x+13, yy+4+k*17, l, n.Col, a)
+		}
+		yy -= 4
 	}
 }
 
@@ -431,6 +682,5 @@ func drawAchievements(c *Canvas, u *UIState, onClose func()) {
 
 // Für Vorschaubilder
 func (g *Game) TriggerEventForShots(i int) {
-	e := gameEvents[i%len(gameEvents)]
-	g.Event0 = &e
+	g.startEvent(gameEvents[i%len(gameEvents)])
 }

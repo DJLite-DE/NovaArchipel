@@ -76,7 +76,9 @@ func (g *Game) DrawWorldOverlay(c *Canvas) {
 			c.FillRect(int(x)-bw/2, int(y), int(float64(bw)*f), 5, hc, 255)
 			c.FillRect(int(x)-bw/2-2, int(y)-2, 3, 9, col, 255)
 			if s.Kind == KindPirate || g.facHostile(0, shipFac(s)) {
-				c.TextC(FSmall, int(x), int(y)-20, s.Name, col)
+				tw := TextW(FSmall, s.Name)
+				c.RoundRect(int(x)-tw/2-8, int(y)-25, tw+16, 20, 6, RGB{8, 12, 20}, 215)
+				c.TextC(FSmall, int(x), int(y)-23, s.Name, col.Mix(RGB{255, 255, 255}, 0.55))
 			}
 		}
 	}

@@ -50,6 +50,9 @@ type saveData struct {
 	Diff    int
 	Reg     int
 	RocketT float64
+	NextEv  string
+	NextEvT float64
+	Log     []LogEntry
 }
 
 type moonSave struct {
@@ -136,7 +139,7 @@ func (g *Game) saveBytes() ([]byte, error) {
 			g.Other.TX, g.Other.TZ, g.Other.Dist, g.Other.Yaw = ecam[0], ecam[1], ecam[2], ecam[3]
 		}()
 	}
-	sd := saveData{Reg: reg, RocketT: g.RocketT, Map: g.Map, Diff: g.Diff, Tech: g.Tech, RP: g.RP, Stats: g.Stats, Day: g.Day, Mode: g.Mode, Chapter: g.Chapter, Hour: g.Hour, Version: Version, Seed: g.Seed, Credits: g.Credits, Time: g.Time, MaxPop: g.MaxPop, Quest: g.Quest, Won: g.Won, NextID: g.NextID,
+	sd := saveData{NextEv: g.NextEv, NextEvT: g.NextEvT, Log: g.Log, Reg: reg, RocketT: g.RocketT, Map: g.Map, Diff: g.Diff, Tech: g.Tech, RP: g.RP, Stats: g.Stats, Day: g.Day, Mode: g.Mode, Chapter: g.Chapter, Hour: g.Hour, Version: Version, Seed: g.Seed, Credits: g.Credits, Time: g.Time, MaxPop: g.MaxPop, Quest: g.Quest, Won: g.Won, NextID: g.NextID,
 		Deco: g.W.Deco, B: g.B, Ships: g.Ships, CamX: g.UI.TX, CamY: g.UI.TZ, Dist: g.UI.Dist, Yaw: g.UI.Yaw, Rivals: g.Rivals, RB: g.RB, BP: g.BP, Hist: g.Hist}
 	sd.Road = make([]byte, len(g.W.Road))
 	for i, r := range g.W.Road {
@@ -180,6 +183,7 @@ func loadBytes(data []byte) (*Game, error) {
 	MapOpt = sd.Map
 	g.Map, g.Diff = sd.Map, sd.Diff
 	g.Tech, g.RP, g.Stats = sd.Tech, sd.RP, sd.Stats
+	g.NextEv, g.NextEvT, g.Log = sd.NextEv, sd.NextEvT, sd.Log
 	if sd.Mode == ModeTutorial {
 		g.tut = &tutState{Step: sd.Tut}
 	}

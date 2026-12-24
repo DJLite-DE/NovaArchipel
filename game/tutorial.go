@@ -9,9 +9,9 @@ import (
 type TutStep struct {
 	Title string
 	Text  string
-	Build int                    // Gebäude, auf das gezeigt wird (-1: keins)
-	Done  func(g *Game) bool     // Bedingung für den nächsten Schritt
-	Ship  bool                   // Pfeil auf das eigene Schiff
+	Build int                     // Gebäude, auf das gezeigt wird (-1: keins)
+	Done  func(g *Game) bool      // Bedingung für den nächsten Schritt
+	Ship  bool                    // Pfeil auf das eigene Schiff
 	UI    func(u *UIState) [4]int // anderes UI-Element
 }
 
@@ -69,17 +69,17 @@ var tutSteps = []TutStep{
 }
 
 type tutState struct {
-	Step     int
-	camMoved float64
-	lastCam  [3]float64
-	shipX    float64
-	shipY    float64
+	Step      int
+	camMoved  float64
+	lastCam   [3]float64
+	shipX     float64
+	shipY     float64
 	shipMoved float64
-	t        float64
+	t         float64
 }
 
 func NewTutorial() *Game {
-	MapOpt = MapOptions{Size: 1, Islands: 9}
+	MapOpt = MapOptions{Size: 1, Islands: 9, Gen: WorldGen}
 	g := NewGame(7)
 	g.Mode = ModeTutorial
 	g.Notifs = nil

@@ -11,7 +11,7 @@ var optTabs = []string{"Grafik", "Audio", "Spiel", "Steuerung"}
 // Optionsmenü (Hauptmenü und Pausemenü)
 func DrawOptions(c *Canvas, u *UIState, onClose func()) {
 	c.FillRect(0, 0, c.W, c.H, RGB{0, 0, 0}, 110)
-	w, h := imin(860, c.W-40), imin(700, c.H-40)
+	w, h := imin(860, c.W-40), imin(740, c.H-40)
 	x, y := c.W/2-w/2, c.H/2-h/2
 	u.panel(c, x, y, w, h)
 	c.TextS(FBig, x+28, y+20, "Optionen", cText)
@@ -194,6 +194,7 @@ func DrawOptions(c *Canvas, u *UIState, onClose func()) {
 		tg("Bewohner & Tiere", &Opt.Life)
 		tg("Gras & Blumen", &Opt.GroundDetail)
 		tg("Lichtstrahlen", &Opt.GodRays)
+		tg("Oberflächentexturen", &Opt.Textures)
 		if nv := toggle("Detailmodelle (Kenney)", Opt.KenneyModels); nv != Opt.KenneyModels {
 			Opt.KenneyModels = nv
 			GeomDirty = true
@@ -271,7 +272,7 @@ func DrawOptions(c *Canvas, u *UIState, onClose func()) {
 			}
 		}
 		yy := row + 7*42 + 16
-		for i, l := range []string{"Rechte Maustaste ziehen: Kamera schieben  ·  Mittlere Maustaste: drehen  ·  Mausrad: zoomen",
+		for i, l := range []string{"Rechte Maustaste ziehen: Kamera schieben  ·  Mittlere Maustaste: drehen und neigen  ·  Mausrad: zoomen",
 			"Linksklick: auswählen/bauen  ·  Rechtsklick: Schiff schicken / Werkzeug abbrechen  ·  Strg + Rückgängig-Taste",
 			"Esc: Menü  ·  1–4: Geschwindigkeit  ·  F11: Vollbild"} {
 			c.Text(FSmall, lx, yy+i*24, l, cDim)

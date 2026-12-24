@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"unsafe"
 )
 
@@ -34,6 +35,8 @@ type Renderer struct {
 	uiTex                        uint32
 	uiW, uiH                     int
 	heightTex                    uint32
+	texAlb, texNrm               uint32
+	uiPrev                       []uint32
 	OutFBO                       uint32
 	Samples                      int
 	models                       map[string]*GMesh
@@ -108,6 +111,7 @@ func NewRenderer() (*Renderer, error) {
 	if err := r.makeShadow(Opt.ShadowRes); err != nil {
 		return nil, err
 	}
+	r.loadTextures()
 	// Modelle
 	r.rotor = RotorModel().Upload()
 	r.cart = CartModel().Upload()
@@ -403,8 +407,9 @@ func (r *Renderer) buildTerrain(w *World) {
 func (r *Renderer) buildRoads(w *World) {
 	b := NewMB()
 	asph := hex(0x3c434d)
-	edge := hex(0xaab2bc)
+	edge := hex(0xb4b0a6)
 	line := mCyan
+	white := hex(0xf0f2f4)
 	n := w.N
 	for y := 0; y < n; y++ {
 		for x := 0; x < n; x++ {
@@ -415,31 +420,64 @@ func (r *Renderer) buildRoads(w *World) {
 			h := func(a, c float64) float64 { return w.HeightAt(a, c) + 0.025 }
 			fx, fy := float64(x), float64(y)
 			q := func(x0, z0, x1, z1 float64, col RGB, mat int, dy float64) {
-				b.Quad(V3{x0, h(x0, z0) + dy, z0}, V3{x0, h(x0, z1) + dy, z1}, V3{x1, h(x1, z1) + dy, z1}, V3{x1, h(x1, z0) + dy, z0}, col, mat)
+				drape(b, w, x0, z0, x1, z1, col, mat, 0.025+dy)
 			}
-			q(fx, fy, fx+1, fy+1, edge, MatPanel, 0)
-			q(fx+0.08, fy+0.08, fx+0.92, fy+0.92, asph, MatMatte, 0.004)
 			conn := [4]bool{x > 0 && w.Road[i-1], x < n-1 && w.Road[i+1], y > 0 && w.Road[i-n], y < n-1 && w.Road[i+n]}
-			if conn[0] {
-				q(fx, fy+0.08, fx+0.08, fy+0.92, asph, MatMatte, 0.004)
-				q(fx, fy+0.47, fx+0.5, fy+0.53, line, MatEmit, 0.008)
+			if w.Moon {
+				r.moonRoad(b, w, x, y, conn, q)
+				continue
 			}
-			if conn[1] {
-				q(fx+0.92, fy+0.08, fx+1, fy+0.92, asph, MatMatte, 0.004)
-				q(fx+0.5, fy+0.47, fx+1, fy+0.53, line, MatEmit, 0.008)
+			nc := 0
+			for _, v := range conn {
+				if v {
+					nc++
+				}
 			}
-			if conn[2] {
-				q(fx+0.08, fy, fx+0.92, fy+0.08, asph, MatMatte, 0.004)
-				q(fx+0.47, fy, fx+0.53, fy+0.5, line, MatEmit, 0.008)
+			const e = 0.13
+			// Gehweg nur als Rand – überlappt nie mit der Fahrbahn
+			for _, c := range [][3]float64{{0, 0, 0}, {1 - e, 0, 0}, {0, 1 - e, 0}, {1 - e, 1 - e, 0}} {
+				q(fx+c[0], fy+c[1], fx+c[0]+e, fy+c[1]+e, edge, MatPave, 0.004)
 			}
-			if conn[3] {
-				q(fx+0.08, fy+0.92, fx+0.92, fy+1, asph, MatMatte, 0.004)
-				q(fx+0.47, fy+0.5, fx+0.53, fy+1, line, MatEmit, 0.008)
+			q(fx+e, fy+e, fx+1-e, fy+1-e, asph, MatAsphalt, 0.004)
+			cross := nc >= 3
+			// k: 0 links, 1 rechts, 2 oben, 3 unten – a..c entlang der Fahrtrichtung vom Rand zur Mitte
+			strip := func(k int, a, c, s0, s1 float64, col RGB, mat int, dy float64) {
+				switch k {
+				case 0:
+					q(fx+a, fy+s0, fx+c, fy+s1, col, mat, dy)
+				case 1:
+					q(fx+1-c, fy+s0, fx+1-a, fy+s1, col, mat, dy)
+				case 2:
+					q(fx+s0, fy+a, fx+s1, fy+c, col, mat, dy)
+				default:
+					q(fx+s0, fy+1-c, fx+s1, fy+1-a, col, mat, dy)
+				}
 			}
-			if !conn[0] && !conn[1] && !conn[2] && !conn[3] {
-				q(fx+0.44, fy+0.44, fx+0.56, fy+0.56, line, MatEmit, 0.008)
+			for k := 0; k < 4; k++ {
+				if !conn[k] {
+					strip(k, 0, e, e, 1-e, edge, MatPave, 0.004)
+					continue
+				}
+				strip(k, 0, e, e, 1-e, asph, MatAsphalt, 0.004)
+				if cross {
+					// Zebrastreifen an Kreuzungen
+					for z := 0; z < 6; z++ {
+						s0 := 0.19 + float64(z)*0.108
+						strip(k, 0.02, 0.11, s0, s0+0.055, white, MatPaint, 0.008)
+					}
+				} else {
+					// unterbrochene Mittellinie
+					strip(k, 0.06, 0.30, 0.485, 0.515, line, MatPaint, 0.008)
+				}
+			}
+			if cross {
+				// dezenter Leuchtpunkt in der Kreuzungsmitte
+				b.Cyl(fx+0.5, fy+0.5, 0.055, h(fx+0.5, fy+0.5), h(fx+0.5, fy+0.5)+0.012, 10, line, MatPaint, true)
 			}
 		}
+	}
+	if !w.Moon {
+		r.buildDeco(b, w)
 	}
 	// Straßenlaternen + Lichtkegel
 	gb := NewMB()
@@ -466,7 +504,7 @@ func (r *Renderer) buildRoads(w *World) {
 		}
 	}
 	// Stadtmobiliar: Bänke, Pflanzkübel, Straßenbäume
-	for y := 1; y < n-1; y++ {
+	for y := 1; y < n-1 && !w.Moon; y++ {
 		for x := 1; x < n-1; x++ {
 			i := w.Idx(x, y)
 			if !w.Road[i] {
@@ -569,6 +607,27 @@ func (r *Renderer) buildRoads(w *World) {
 	}
 }
 
+// Rechteck auf das Gelände legen; auf unebenen Kacheln fein unterteilt
+func drape(b *MB, w *World, x0, z0, x1, z1 float64, col RGB, mat int, lift float64) {
+	tx, tz := int(math.Floor((x0+x1)/2)), int(math.Floor((z0+z1)/2))
+	bend := math.Abs(w.HC(tx, tz) + w.HC(tx+1, tz+1) - w.HC(tx+1, tz) - w.HC(tx, tz+1))
+	nx, nz := 1, 1
+	if bend > 0.012 {
+		nx, nz = int(math.Ceil((x1-x0)/0.13)), int(math.Ceil((z1-z0)/0.13))
+	}
+	for i := 0; i < nx; i++ {
+		for j := 0; j < nz; j++ {
+			ax, bx := x0+(x1-x0)*float64(i)/float64(nx), x0+(x1-x0)*float64(i+1)/float64(nx)
+			az, bz := z0+(z1-z0)*float64(j)/float64(nz), z0+(z1-z0)*float64(j+1)/float64(nz)
+			p := func(x, z float64) V3 {
+				// Kante gehört zu dieser Kachel (nicht zur Nachbarkachel)
+				return V3{x, w.HeightAt(x, z) + lift, z}
+			}
+			b.Quad(p(ax, bz), p(bx, bz), p(bx, az), p(ax, az), col, mat)
+		}
+	}
+}
+
 func (r *Renderer) buildTrees(w *World) {
 	data := make([][]float32, len(r.trees))
 	add := func(k int, x, y, z, rot, s float64, tint RGB) {
@@ -576,6 +635,7 @@ func (r *Renderer) buildTrees(w *World) {
 			float32(tint.R)/255*1.0, float32(tint.G)/255, float32(tint.B)/255)
 	}
 	n := w.N
+	lot := r.cityLots(w)
 	for y := 0; y < n; y++ {
 		for x := 0; x < n; x++ {
 			i := w.Idx(x, y)
@@ -592,7 +652,7 @@ func (r *Renderer) buildTrees(w *World) {
 				continue
 			}
 			d := w.Deco[i]
-			if d == 0 {
+			if d == 0 || lot[i] != 0 {
 				continue
 			}
 			cnt := 1
@@ -635,7 +695,7 @@ func (r *Renderer) buildTrees(w *World) {
 	for y := 0; y < n; y++ {
 		for x := 0; x < n; x++ {
 			i := w.Idx(x, y)
-			if w.Occ[i] != 0 || w.Road[i] {
+			if w.Occ[i] != 0 || w.Road[i] || (lot[i] != 0 && lot[i] != lotGarden) {
 				continue
 			}
 			terr := w.Terr[i]
@@ -698,11 +758,11 @@ func (r *Renderer) model(t, v, tier int) *GMesh {
 	if t != BHouse && t != BWind && t != BPark && t != BSchrott {
 		v = v % 2
 	}
-	key := Tf("%d_%d_%d", t, v%4, tier)
+	key := r.modelKey(t, v, tier)
 	if m, ok := r.models[key]; ok {
 		return m
 	}
-	mb := BuildModel(t, v%4, tier)
+	mb := r.buildModel(t, v%4, tier)
 	m := mb.Upload()
 	hy := 0.5
 	for i := 1; i < len(mb.V); i += 10 {
@@ -715,6 +775,21 @@ func (r *Renderer) model(t, v, tier int) *GMesh {
 	return m
 }
 
+func (r *Renderer) modelKey(t, v, tier int) string {
+	k := fmt.Sprintf("%d_%d_%d", t, v%4, tier)
+	if r.moonF > 0.5 && t == BHouse {
+		k = "mond_" + k
+	}
+	return k
+}
+
+func (r *Renderer) buildModel(t, v, tier int) *MB {
+	if r.moonF > 0.5 && t == BHouse {
+		return moonHouse(v, tier)
+	}
+	return BuildModel(t, v, tier)
+}
+
 func (r *Renderer) modelHeight(t, v, tier int) float64 {
 	r.model(t, v, tier)
 	if t != BHouse {
@@ -723,7 +798,7 @@ func (r *Renderer) modelHeight(t, v, tier int) float64 {
 	if t != BHouse && t != BWind && t != BPark && t != BSchrott {
 		v = v % 2
 	}
-	return r.modelH[Tf("%d_%d_%d", t, v%4, tier)]
+	return r.modelH[r.modelKey(t, v, tier)]
 }
 
 func (r *Renderer) scaffold(w, h int) *GMesh {
@@ -742,7 +817,11 @@ const camFov = 0.62
 
 func (u *UIState) camPitch() float64 {
 	t := clampf((u.Dist-8)/80, 0, 1)
-	return 0.6 + t*0.5
+	p := 0.6 + t*0.5
+	if u.world != nil && u.world.Moon {
+		p -= 0.16
+	}
+	return clampf(p+u.Tilt, 0.14, 1.45)
 }
 
 func (u *UIState) UpdateCam(g *Game, w, h int) {
@@ -757,6 +836,10 @@ func (u *UIState) UpdateCam(g *Game, w, h int) {
 	dir := V3{math.Sin(u.Yaw) * math.Cos(p), math.Sin(p), math.Cos(u.Yaw) * math.Cos(p)}
 	tgt := V3{u.TX, u.camTY, u.TZ}
 	u.Eye = tgt.Add(dir.Mul(u.Dist))
+	// Kamera nie ins Gelände
+	if gy := math.Max(0, g.W.HeightAt(u.Eye.X, u.Eye.Z)) + 0.7; u.Eye.Y < gy {
+		u.Eye.Y = gy
+	}
 	view := LookAt(u.Eye, tgt, V3{0, 1, 0})
 	proj := Perspective(camFov, float64(w)/float64(imax(1, h)), 0.5, 900)
 	u.Proj = proj
@@ -949,6 +1032,15 @@ func (r *Renderer) setMeshUniforms(p *Prog, vp Mat4, lightVP Mat4, u *UIState, l
 	glUniformV(p.L("uMoon"), float32(r.moonF))
 	glUniformI(p.L("uShadow"), 1)
 	glUniformI(p.L("uInst"), 0)
+	glUniformI(p.L("uTexA"), 5)
+	glUniformI(p.L("uTexN"), 6)
+	glUniformI(p.L("uTexOn"), int(b2u(Opt.Textures)))
+	glUniformV(p.L("uSeed"), 0)
+	gl("glActiveTexture", GL_TEXTURE0+5)
+	gl("glBindTexture", GL_TEXTURE_2D_ARRAY, uintptr(r.texAlb))
+	gl("glActiveTexture", GL_TEXTURE0+6)
+	gl("glBindTexture", GL_TEXTURE_2D_ARRAY, uintptr(r.texNrm))
+	gl("glActiveTexture", GL_TEXTURE0)
 	id := Ident()
 	glUniformMat(p.L("uModel"), &id)
 }
@@ -983,13 +1075,20 @@ func (r *Renderer) drawObjects(g *Game, p *Prog, shadow bool) {
 		if !vis(cx, cz, float64(bt.W+bt.H)+3) {
 			continue
 		}
-		if (b.T == BKontor || b.T == BLager) && b.Own < len(r.flags) && r.flags[b.Own] != nil {
+		if b.T == BKontor && b.Own < len(r.flags) && r.flags[b.Own] != nil {
 			fx, fz := float64(b.X)+0.25, float64(b.Y)+0.25
 			fm := Translate(fx, b.BaseY, fz).Mul(RotY(-math.Pi / 4))
 			glUniformMat(p.L("uModel"), &fm)
 			r.flags[b.Own].Draw()
 		}
 		m := Translate(float64(b.X), b.BaseY, float64(b.Y))
+		if !shadow {
+			sd := 0.0
+			if b.T == BHouse {
+				sd = 0.02 + hash2(b.X, b.Y, 77)*0.97
+			}
+			glUniformV(p.L("uSeed"), float32(sd))
+		}
 		if b.Constr > 0 {
 			pr := 1 - b.Constr
 			s := smoothstepF(0.12, 1, pr)
@@ -1054,6 +1153,7 @@ func (r *Renderer) drawObjects(g *Game, p *Prog, shadow bool) {
 		}
 	}
 	glUniformV(p.L("uAO"), 0)
+	glUniformV(p.L("uSeed"), 0)
 	for _, c := range g.Carts {
 		x, z, a := c.WorldPos()
 		if !vis(x, z, 1) {
@@ -1071,6 +1171,8 @@ func (r *Renderer) drawObjects(g *Game, p *Prog, shadow bool) {
 		m := Translate(s.X, bob, s.Y).Mul(RotY(-s.Ang)).Mul(RotX(math.Sin(r.time*1.1+float64(s.ID)) * 0.02))
 		glUniformMat(p.L("uModel"), &m)
 		if s.War && r.warships[s.Kind] != nil {
+			m = m.Mul(ScaleM(0.74, 0.74, 0.74))
+			glUniformMat(p.L("uModel"), &m)
 			r.warships[s.Kind].Draw()
 		} else {
 			r.ships[s.Kind].Draw()
@@ -1264,7 +1366,7 @@ func (r *Renderer) Render(g *Game, ui *Canvas, rects [][4]int, uiOn bool, dt flo
 	r.fx.drawGlowFX(r, u)
 	// Wolkendecke bei weiter Sicht
 	if Opt.Clouds && !g.OnMoon() {
-		fade := smoothstepF(42, 85, u.Dist)
+		fade := smoothstepF(42, 85, u.Dist) * 0.30
 		if fade > 0.01 {
 			gl("glEnable", GL_BLEND)
 			gl("glBlendFunc", GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
@@ -1330,10 +1432,27 @@ func (r *Renderer) Render(g *Game, ui *Canvas, rects [][4]int, uiOn bool, dt flo
 			gl("glTexImage2D", GL_TEXTURE_2D, 0, GL_RGBA8, uintptr(ui.W), uintptr(ui.H), 0, GL_BGRA, GL_UNSIGNED_BYTE, 0)
 			texParams(GL_LINEAR, GL_CLAMP_TO_EDGE)
 			r.uiW, r.uiH = ui.W, ui.H
+			r.uiPrev = nil
 		}
 		gl("glBindTexture", GL_TEXTURE_2D, uintptr(r.uiTex))
 		gl("glPixelStorei", GL_UNPACK_ALIGNMENT, 4)
-		gl("glTexSubImage2D", GL_TEXTURE_2D, 0, 0, 0, uintptr(ui.W), uintptr(ui.H), GL_BGRA, GL_UNSIGNED_BYTE, ptr(unsafe.Pointer(&ui.Pix[0])))
+		// nur Bereiche hochladen, die sich geändert haben (spart in 4K viel Bandbreite)
+		if len(r.uiPrev) != len(ui.Pix) {
+			r.uiPrev = make([]uint32, len(ui.Pix))
+			gl("glTexSubImage2D", GL_TEXTURE_2D, 0, 0, 0, uintptr(ui.W), uintptr(ui.H), GL_BGRA, GL_UNSIGNED_BYTE, ptr(unsafe.Pointer(&ui.Pix[0])))
+			copy(r.uiPrev, ui.Pix)
+		} else {
+			const band = 16
+			for y0 := 0; y0 < ui.H; y0 += band {
+				y1 := imin(ui.H, y0+band)
+				a, b := ui.Pix[y0*ui.W:y1*ui.W], r.uiPrev[y0*ui.W:y1*ui.W]
+				if slices.Equal(a, b) {
+					continue
+				}
+				gl("glTexSubImage2D", GL_TEXTURE_2D, 0, 0, uintptr(y0), uintptr(ui.W), uintptr(y1-y0), GL_BGRA, GL_UNSIGNED_BYTE, ptr(unsafe.Pointer(&a[0])))
+				copy(b, a)
+			}
+		}
 		runtime.KeepAlive(ui.Pix)
 	}
 	// --- Zusammensetzen
@@ -1980,11 +2099,14 @@ func (r *Renderer) drawGameOverlay(g *Game, u *UIState) {
 
 // Vereinfachtes Modell für weit entfernte Gebäude: Hüllquader mit mittlerer Farbe
 func (r *Renderer) lodModel(t, v, tier int) *GMesh {
-	key := Tf("lod_%d_%d_%d", t, v%4, tier)
+	if r.moonF > 0.5 && t == BHouse {
+		return r.model(t, v, tier)
+	}
+	key := fmt.Sprintf("lod_%d_%d_%d", t, v%4, tier)
 	if m, ok := r.models[key]; ok {
 		return m
 	}
-	src := BuildModel(t, v%4, tier)
+	src := r.buildModel(t, v%4, tier)
 	mn, mx := V3{1e9, 1e9, 1e9}, V3{-1e9, -1e9, -1e9}
 	var cr, cg, cb float64
 	n := 0

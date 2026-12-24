@@ -87,6 +87,22 @@ func main() {
 		save(out + "pick_after.png")
 		return
 	}
+	if which == "bild" {
+		g.Opt.DayNight = false
+		g.Opt.RenderScale, g.Opt.MSAA, g.Opt.ShadowRes = 1, 4, 4096
+		gm := g.BuildDemo(7, 3)
+		gm.Event0 = nil
+		kx, ky := gm.CityCenter()
+		for i, v := range [][4]float64{{10.5, 26, 0.3, 0}, {15.5, 12, -0.6, 0}, {22, 22, 0.2, 0}, {13, 75, 0, 0}} {
+			g.Opt.FixedHour = v[0]
+			gm.UI.CenterOn(gm, kx+3, ky+2)
+			gm.UI.Dist, gm.UI.Yaw = v[1], math.Pi/4+v[2]
+			g.In.MX, g.In.MY = 5, 450
+			frames(gm, c, 3)
+			save(fmt.Sprintf("%sb%d.png", out, i))
+		}
+		g.Opt.DayNight = true
+	}
 	if which == "all" || which == "day" {
 		g.Opt.DayNight = false
 		gm := g.BuildDemo(7, 3)
@@ -351,6 +367,12 @@ func main() {
 		gm.UI.Yaw = math.Pi/4 + 1.0
 		frames(gm, c, 3)
 		save(out + "29_mondbasis_nah.png")
+		gm.UI.Dist = 13
+		gm.UI.Tilt = -0.42
+		// Blick Richtung Erde
+		gm.UI.Yaw = math.Atan2(0.66, 0.72)
+		frames(gm, c, 3)
+		save(out + "29b_mond_erde.png")
 	}
 	if which == "all" || which == "upd" {
 		app := g.NewApp(R)
@@ -432,7 +454,7 @@ func main() {
 		step(2)
 		save(out + "33_forschung.png")
 		gm.UI.ShowResearch = false
-		gm.TriggerEventForShots(0)
+		gm.TriggerEventForShots(8)
 		step(2)
 		save(out + "34_ereignis.png")
 		gm.Event0 = nil

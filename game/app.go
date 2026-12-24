@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-const Version = "3.0"
+const Version = "3.1"
 
 type App struct {
 	Cur     *Game
@@ -135,25 +135,25 @@ func (a *App) menuFrame(c *Canvas, dt float64) {
 	by := y + 200
 	bw := 320
 	btn := func(label string, ok bool) bool {
-		u.panels = append(u.panels, [4]int{x, by, bw, 52})
-		hov := u.inside(x, by, bw, 52) && ok
-		c.RoundRect(x, by, bw, 52, 10, RGB{10, 16, 26}, 90)
+		u.panels = append(u.panels, [4]int{x, by, bw, 44})
+		hov := u.inside(x, by, bw, 44) && ok
+		c.RoundRect(x, by, bw, 44, 10, RGB{10, 16, 26}, 90)
 		if hov {
-			c.RoundRect(x, by, bw, 52, 10, uiPurple, 150)
-			c.FillRect(x+10, by+50, bw-20, 2, cAccent, 255)
+			c.RoundRect(x, by, bw, 44, 10, uiPurple, 150)
+			c.FillRect(x+10, by+42, bw-20, 2, cAccent, 255)
 		}
-		c.RoundRectLine(x, by, bw, 52, 10, RGB{255, 255, 255}, 50)
+		c.RoundRectLine(x, by, bw, 44, 10, RGB{255, 255, 255}, 50)
 		col := cText
 		if !ok {
 			col = RGB{110, 120, 135}
 		}
-		c.Text(FSerif, x+26, by+13, label, col)
-		c.Text(FBold, x+bw-36, by+14, ">", col)
-		r := ok && !u.ShowOptions && u.clicked(x, by, bw, 52)
+		c.Text(FSerif, x+26, by+9, label, col)
+		c.Text(FBold, x+bw-36, by+11, ">", col)
+		r := ok && !u.ShowOptions && u.clicked(x, by, bw, 44)
 		if r {
 			PlaySfx(SfxClick)
 		}
-		by += 64
+		by += 54
 		return r
 	}
 	if a.Cur != nil {
@@ -218,6 +218,7 @@ func (a *App) menuFrame(c *Canvas, dt float64) {
 		}
 		u.modalDraw = false
 	}
+	c.RoundRect(x-12, c.H-68, 480, 60, 8, RGB{6, 10, 18}, 165)
 	c.Text(FSmall, x, c.H-60, "Baue Kolonien, verknüpfe Produktionsketten und führe deine Bürger", cDim)
 	c.Text(FSmall, x, c.H-44, T("vom Arbeiter bis zum Ingenieur.   Version ")+Version+T("  ·  F11 Vollbild"), cDim)
 	c.Text(FSmall, x, c.H-28, "Teile der 3D-Modelle: Kenney (www.kenney.nl, CC0)", RGB{110, 125, 145})
@@ -313,7 +314,7 @@ func (s *SetupState) Draw(c *Canvas, u *UIState) *Game {
 	if u.button(c, px+pw-180, py+ph-60, 152, 40, "Spiel starten", true) {
 		s.Open = false
 		Opt.Pirates, Opt.Disasters = !s.NoPirates, !s.NoDisast
-		mo := MapOptions{Size: []float64{0.85, 1, 1.15}[s.Size], Rich: s.Rich - 1, Islands: s.Islands}
+		mo := MapOptions{Size: []float64{0.85, 1, 1.15}[s.Size], Rich: s.Rich - 1, Islands: s.Islands, Gen: WorldGen}
 		PlaySfx(SfxQuest)
 		return NewCustomGame(s.Seed, mo, s.Diff, s.Rivals)
 	}

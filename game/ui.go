@@ -13,58 +13,61 @@ const (
 const ToolDemolish = 100
 
 type UIState struct {
-	Screen      int
-	TX, TZ      float64 // Kameraziel (Kachelkoordinaten)
-	Dist        float64
-	Yaw         float64
-	camTY       float64
-	Eye         V3
-	VP, InvVP   Mat4
-	Proj        Mat4
-	InvProj     Mat4
-	world       *World
-	Zoom        int
-	Anim        float64
-	MX, MY      int
-	Tool        int
-	Cat         int
-	SelB        int
-	SelShip     int
-	HoverX      int
-	HoverY      int
-	RoadDrag    bool
-	RSX, RSY    int
-	OverUI      bool
-	panels      [][4]int
-	tip         []string
-	consumed    bool
-	PauseMenu   bool
-	mini        *Sprite
-	miniT       float64
-	lastMX      int
-	lastMY      int
-	rdragged    bool
-	W, H        int
-	lastPlace   [2]int
-	prevSpeed   int
-	WinShown    bool
-	ShowOptions bool
-	blockBase   bool
-	modalDraw   bool
-	optTab      int
-	dragSlider  int
-	ShowHelp    bool
-	ShowDiplo   bool
-	ShowStats   bool
+	Screen       int
+	TX, TZ       float64 // Kameraziel (Kachelkoordinaten)
+	Dist         float64
+	Yaw          float64
+	camTY        float64
+	Eye          V3
+	VP, InvVP    Mat4
+	Proj         Mat4
+	InvProj      Mat4
+	world        *World
+	Zoom         int
+	Anim         float64
+	MX, MY       int
+	Tool         int
+	Cat          int
+	SelB         int
+	SelShip      int
+	HoverX       int
+	HoverY       int
+	RoadDrag     bool
+	RSX, RSY     int
+	OverUI       bool
+	panels       [][4]int
+	tip          []string
+	consumed     bool
+	PauseMenu    bool
+	mini         *Sprite
+	miniT        float64
+	lastMX       int
+	lastMY       int
+	rdragged     bool
+	W, H         int
+	lastPlace    [2]int
+	prevSpeed    int
+	WinShown     bool
+	ShowOptions  bool
+	blockBase    bool
+	modalDraw    bool
+	optTab       int
+	dragSlider   int
+	ShowHelp     bool
+	ShowDiplo    bool
+	ShowStats    bool
 	ShowResearch bool
-	ShowAch bool
-	Overlay int
-	tabRect [NumCats][4]int
-	itemRect map[int][4]int
-	statsRect [4]int
-	StatTab     int
-	BlueMode    bool
-	SelBP       int
+	ShowAch      bool
+	Tilt         float64 // zusätzliche Kameraneigung (mittlere Maustaste)
+	ShowLog      bool
+	leftY        int
+	Overlay      int
+	tabRect      [NumCats][4]int
+	itemRect     map[int][4]int
+	statsRect    [4]int
+	StatTab      int
+	BlueMode     bool
+	SelBP        int
 }
 
 func NewUIState() *UIState {
@@ -184,7 +187,7 @@ func (g *Game) Frame(c *Canvas, dt float64) {
 	u.panels = u.panels[:0]
 	u.tip = nil
 	u.consumed = false
-	u.blockBase = u.ShowOptions || g.DialogOpen() || u.PauseMenu || u.ShowDiplo || u.ShowStats || u.ShowResearch || u.ShowAch || g.Event0 != nil || (Main != nil && Main.Slots.Open)
+	u.blockBase = u.ShowOptions || g.DialogOpen() || u.PauseMenu || u.ShowDiplo || u.ShowStats || u.ShowResearch || u.ShowAch || (Main != nil && Main.Slots.Open)
 	u.modalDraw = false
 	u.world = g.W
 	g.cameraInput(dt)
@@ -195,7 +198,7 @@ func (g *Game) Frame(c *Canvas, dt float64) {
 	c.Clear(RGB{})
 	g.DrawWorldOverlay(c)
 	g.drawHUD(c)
-	if !u.consumed && !u.OverUI && !u.PauseMenu && !u.ShowOptions && !u.ShowDiplo && !u.ShowStats && !u.ShowResearch && !u.ShowAch && g.Event0 == nil && !(Main != nil && Main.Slots.Open) && !g.DialogOpen() {
+	if !u.consumed && !u.OverUI && !u.PauseMenu && !u.ShowOptions && !u.ShowDiplo && !u.ShowStats && !u.ShowResearch && !u.ShowAch && !(Main != nil && Main.Slots.Open) && !g.DialogOpen() {
 		g.worldInput()
 	}
 	g.drawTooltip(c)
@@ -238,8 +241,9 @@ func (g *Game) cameraInput(dt float64) {
 		u.TX += (fwd.X*dy - right.X*dx) * k
 		u.TZ += (fwd.Z*dy - right.Z*dx) * k
 	}
-	if In.MDown && dx != 0 {
+	if In.MDown && (dx != 0 || dy != 0) {
 		u.Yaw -= dx * 0.006
+		u.Tilt = clampf(u.Tilt+dy*0.004, -0.6, 0.5)
 	}
 	u.lastMX, u.lastMY = In.MX, In.MY
 	if In.Wheel != 0 && !u.OverUI {
@@ -634,7 +638,15 @@ func (g *Game) drawHUD(c *Canvas) {
 	}
 	c.TextR(FNormal, tx, 14, Tf("Jahr 2310 · Tag %d · %02d:%02d Uhr", g.Day+1, hh, mm), cDim)
 
+	u.leftY = 70
+	np := len(u.panels)
 	g.drawQuest(c)
+	if len(u.panels) > np {
+		p := u.panels[len(u.panels)-1]
+		u.leftY = p[1] + p[3] + 10
+	}
+	g.drawEvent(c)
+	g.drawNotifs(c)
 	g.drawStore(c)
 	g.drawBuildBar(c)
 	g.drawMinimap(c, W-252, H-158, 242, 148)
@@ -650,17 +662,6 @@ func (g *Game) drawHUD(c *Canvas) {
 		g.drawBlueprintPanel(c, selBP)
 	} else if s := g.ShipByID(u.SelShip); s != nil {
 		g.drawShipPanel(c, s)
-	}
-	// Meldungen
-	y := 74
-	for _, n := range g.Notifs {
-		a := int(clampf(n.T, 0, 1) * 255)
-		tw := TextW(FNormal, n.Text) + 30
-		c.Fabric(W/2-tw/2, y, tw, 28, uiNavy, a*230/255)
-		c.Rect(W/2-tw/2, y, tw, 28, uiGoldD, a)
-		c.FillRect(W/2-tw/2, y, 4, 28, uiPurpleL, a)
-		c.TextA(FNormal, W/2-tw/2+15, y+5, n.Text, n.Col, a)
-		y += 32
 	}
 	if g.Speed == 0 && !u.PauseMenu {
 		c.TextC(FBig, W/2, H/2-150, "PAUSIERT", cGold)
@@ -696,9 +697,6 @@ func (g *Game) drawHUD(c *Canvas) {
 	}
 	if u.ShowAch && !u.PauseMenu {
 		drawAchievements(c, u, func() { u.ShowAch = false })
-	}
-	if g.Event0 != nil && !g.DialogOpen() && !u.PauseMenu && !u.ShowOptions && !u.ShowResearch && !u.ShowStats && !u.ShowDiplo && !u.ShowAch {
-		g.drawEvent(c)
 	}
 	if u.ShowOptions {
 		DrawOptions(c, u, func() { u.ShowOptions = false })
@@ -744,49 +742,90 @@ func (g *Game) drawStore(c *Canvas) {
 	if I == nil {
 		return
 	}
-	w, h := 272, 262
+	rows := (NumGoods + 1) / 2
+	w, h := 292, 62+rows*26+4
 	x, y := 12, c.H-h-12
 	u.panel(c, x, y, w, h)
 	c.Marble(x+4, y+4, w-8, 28, 255)
 	c.FillRect(x+4, y+32, w-8, 1, uiGold, 220)
 	c.Blit(UIIcon(IcoStore, 20, cAccent), x+12, y+8)
-	c.TextS(FSerif, x+40, y+5, I.Name, cText)
-	c.TextR(FSmall, x+w-12, y+12, Tf("Lager %d", I.Cap), cAccent)
+	lt := Tf("Lager %d", I.Cap)
+	name := T(I.Name)
+	nf, ny := FSerif, y+5
+	if TextW(nf, name) > w-62-TextW(FSmall, lt) {
+		nf, ny = FNormal, y+8
+	}
+	c.TextS(nf, x+40, ny, name, cText)
+	c.TextR(FSmall, x+w-12, y+12, lt, cAccent)
 	fs := []string{}
 	if I.Fert[FertKaffee] {
-		fs = append(fs, "Kaffee")
+		fs = append(fs, T("Kaffee"))
 	}
 	if I.Fert[FertFasern] {
-		fs = append(fs, "Fasern")
+		fs = append(fs, T("Fasern"))
 	}
-	ft := "Fruchtbarkeit: keine"
+	ft := T("Fruchtbarkeit: keine")
 	if len(fs) > 0 {
 		ft = T("Fruchtbarkeit: ") + strings.Join(fs, ", ")
 	}
-	c.Text(FSmall, x+14, y+37, ft, cDim)
+	prod, cons := g.goodRatesOn(I.ID)
+	popd := I.Pop[0]+I.Pop[1]+I.Pop[2] > 0
+	low := 0
 	for gd := 0; gd < NumGoods; gd++ {
 		col, row := gd%2, gd/2
-		gx := x + 12 + col*130
-		gy := y + 58 + row*28
-		c.Blit(GoodIcon(gd, 22), gx, gy)
+		gx := x + 10 + col*138
+		gy := y + 58 + row*26
 		v := int(I.Stock[gd])
+		net := prod[gd] - cons[gd]
+		short := popd && cons[gd] > 0 && net < -0.05 && float64(v) < -net*5
+		if usedAsNeed(gd) && popd && cons[gd] > 0 && I.Sat[gd] < 0.6 {
+			short = true
+		}
+		warn := !short && cons[gd] > 0 && net < -0.05
 		tc := cText
-		if v == 0 {
-			tc = RGB{110, 125, 140}
-		} else if v >= I.Cap {
+		switch {
+		case short:
+			low++
+			tc = RGB{255, 190, 190}
+			c.RoundRect(gx-3, gy-2, 134, 25, 5, RGB{190, 40, 50}, 70+int(50*(0.5+0.5*math.Sin(u.Anim*4))))
+		case v >= I.Cap:
 			tc = cGold
+		case v == 0:
+			tc = RGB{110, 125, 140}
 		}
+		c.Blit(GoodIcon(gd, 22), gx, gy)
 		c.Text(FNormal, gx+28, gy+2, fmtNum(v), tc)
-		// Versorgungsbalken
-		if I.Pop[0]+I.Pop[1]+I.Pop[2] > 0 && usedAsNeed(gd) {
-			bar(c, gx+70, gy+9, 40, 5, I.Sat[gd], satCol(I.Sat[gd]))
+		// Trend: Pfeil hoch/runter aus Produktion und Verbrauch
+		if math.Abs(net) > 0.05 {
+			ax, ay := float64(gx+72), float64(gy+11)
+			if net > 0 {
+				c.Tri(ax-5, ay+4, ax+5, ay+4, ax, ay-5, cGreen, 255)
+			} else {
+				tcol := cRed
+				if warn {
+					tcol = cGold
+				}
+				c.Tri(ax-5, ay-4, ax+5, ay-4, ax, ay+5, tcol, 255)
+			}
 		}
-		if u.inside(gx, gy, 124, 24) {
-			u.setTip(Goods[gd].Name, Tf("Bestand: %d / %d", v, I.Cap))
+		if popd && usedAsNeed(gd) && cons[gd] > 0 {
+			bar(c, gx+86, gy+9, 40, 5, I.Sat[gd], satCol(I.Sat[gd]))
+		}
+		if u.inside(gx, gy, 132, 24) {
+			u.setTip(Goods[gd].Name, Tf("Bestand: %d / %d", v, I.Cap),
+				Tf("Produktion: %.1f   Verbrauch: %.1f pro Minute", prod[gd], cons[gd]))
 			if usedAsNeed(gd) {
 				u.tip = append(u.tip, Tf("Versorgung der Bewohner: %d%%", int(I.Sat[gd]*100)))
 			}
+			if net < -0.05 && v > 0 {
+				u.tip = append(u.tip, Tf("Vorrat reicht noch etwa %d Minuten", int(float64(v)/-net)))
+			}
 		}
+	}
+	if low > 0 {
+		c.Text(FSmall, x+14, y+37, Tf("Mangel bei %d Waren", low), cRed)
+	} else {
+		c.Text(FSmall, x+14, y+37, ft, cDim)
 	}
 }
 
@@ -934,7 +973,7 @@ func (g *Game) drawBuildBar(c *Canvas) {
 			list = append(list, t)
 		}
 	}
-	cw, ch := 92, 112
+	cw, ch := 104, 112
 	pw := len(list)*(cw+6) + 14
 	px := c.W/2 - pw/2
 	py := y - ch - 24
@@ -1058,8 +1097,12 @@ func (g *Game) drawTooltip(c *Canvas) {
 	if x+w > c.W-4 {
 		x = u.MX - w - 10
 	}
-	if y+h > c.H-4 {
-		y = c.H - h - 4
+	if y+h > c.H-4 || u.MY > c.H-230 {
+		// in Bodennähe nach oben ausweichen, damit das Baumenü sichtbar bleibt
+		y = u.MY - h - 16
+		if u.Cat >= 0 && u.MY > c.H-215 && u.inside(c.W/2-420, c.H-215, 840, 215) {
+			y = c.H - 222 - h
+		}
 	}
 	c.Fabric(x, y, w, h, RGB{14, 22, 42}, 248)
 	c.Marble(x+1, y+1, w-2, 28, 255)
@@ -1615,7 +1658,7 @@ var helpLines = []string{
 	"Linksklick – Auswählen / Bauen (gedrückt halten für Reihen)",
 	"Rechtsklick – Schiff bewegen / Werkzeug abbrechen",
 	"Rechte Maustaste ziehen – Karte verschieben",
-	"Mittlere Maustaste ziehen oder Q / E – Kamera drehen",
+	"Mittlere Maustaste ziehen – Kamera drehen und neigen (auch Q / E)",
 	"WASD / Pfeiltasten – Kamera bewegen",
 	"Mausrad / + / - – Zoom (stufenlos)",
 	"Leertaste – Pause,  1–4 – Spielgeschwindigkeit",

@@ -174,7 +174,7 @@ var Chapters = []Chapter{
 // ---------------------------------------------------------------- Ablauf
 
 func NewCampaign() *Game {
-	MapOpt = MapOptions{Size: 1, Islands: 9}
+	MapOpt = MapOptions{Size: 1, Islands: 9, Gen: WorldGen}
 	g := NewGame(7)
 	g.Mode = ModeCampaign
 	g.Notifs = nil

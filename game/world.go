@@ -29,6 +29,7 @@ type World struct {
 	RoadC  []int32
 	Biome  []uint8
 	LDist  []uint8   // Land: Abstand zum Wasser
+	RDist  []uint8   // Fels: Abstand zum Rand des Gebirges (nil = altes Gelände)
 	Hgt    []float32 // Eckhöhen (N+1)^2 für 3D
 	HDirty bool
 	Light  []float32 // Eck-Helligkeit (N+1)^2 für Hügel-Schattierung
@@ -126,9 +127,12 @@ type MapOptions struct {
 	Size    float64 // Inselgröße (0.85 … 1.15)
 	Rich    int     // Rohstoffe: -1 knapp, 0 normal, +1 reich
 	Islands int     // Anzahl Inseln (5 … 9)
+	Gen     int     // Gelände-Generation: 0 = bis 3.0, 1 = Klippen und Berge
 }
 
-var MapOpt = MapOptions{Size: 1, Islands: 9}
+const WorldGen = 1
+
+var MapOpt = MapOptions{Size: 1, Islands: 9, Gen: WorldGen}
 
 func GenWorld(seed int) (*World, []*Island) {
 	o := MapOpt
@@ -260,6 +264,39 @@ func genWorldDefs(seed int, defs []islandDef, moon bool) (*World, []*Island) {
 						w.Terr[i] = TSand
 					}
 				}
+			}
+		}
+	}
+	// Steilküste: einzelne Küstenabschnitte werden zu Klippen (nicht bebaubar)
+	if MapOpt.Gen >= 1 && !moon {
+		cl := make([]bool, sz)
+		for y := 0; y < n; y++ {
+			for x := 0; x < n; x++ {
+				i := w.Idx(x, y)
+				if w.Isl[i] < 0 || w.Terr[i] == TWater || defs[w.Isl[i]].r < 11.5 || !nearType(w, x, y, TWater, 2) {
+					continue
+				}
+				if fbm(float64(x)*0.055, float64(y)*0.055, seed+611+int(w.Isl[i])*13) > 0.565 {
+					cl[i] = true
+				}
+			}
+		}
+		// höchstens ein Drittel der Küste, sonst bleibt die Insel flach
+		cc, all := make([]int, len(defs)), make([]int, len(defs))
+		for y := 0; y < n; y++ {
+			for x := 0; x < n; x++ {
+				i := w.Idx(x, y)
+				if is := w.Isl[i]; is >= 0 && nearType(w, x, y, TWater, 2) {
+					all[is]++
+					if cl[i] {
+						cc[is]++
+					}
+				}
+			}
+		}
+		for i := range cl {
+			if cl[i] && cc[w.Isl[i]]*3 <= all[w.Isl[i]] {
+				w.Terr[i] = TRock
 			}
 		}
 	}
@@ -508,16 +545,38 @@ func (w *World) tileHeight(x, y int) float64 {
 	case TSand:
 		return 0.14
 	case TRock:
+		if w.RDist != nil {
+			if w.Dep[i] != 0 {
+				return 0.95
+			}
+			rd := float64(w.RDist[i])
+			// Grat-Rauschen formt Kämme statt runder Hügel
+			rg := 1 - math.Abs(fbm(float64(x)*0.16, float64(y)*0.16, w.Seed+77)*2-1)
+			if w.LDist[i] <= 2 {
+				return 0.9 + rg*0.9 + 0.25*rd
+			}
+			amp := 0.95
+			if w.Moon {
+				amp = 0.4
+			}
+			return 0.55 + rd*amp*(0.55+0.75*rg) + 0.35*hash2(x, y, w.Seed+5)
+		}
 		f := math.Min(1, float64(w.LDist[i])/4)
 		return 0.45 + (0.35+fbm(float64(x)*0.18, float64(y)*0.18, w.Seed+77)*1.3)*f
 	default:
 		f := math.Min(1, float64(w.LDist[i])/7)
+		if w.RDist != nil {
+			return 0.24 + (0.15+fbm(float64(x)*0.045, float64(y)*0.045, w.Seed+1234)*1.75)*f
+		}
 		return 0.24 + (fbm(float64(x)*0.06, float64(y)*0.06, w.Seed+1234)*1.1)*f
 	}
 }
 
 func (w *World) ComputeHeights() {
 	n := w.N
+	if MapOpt.Gen >= 1 {
+		w.rockDist()
+	}
 	w.Hgt = make([]float32, (n+1)*(n+1))
 	for y := 0; y <= n; y++ {
 		for x := 0; x <= n; x++ {
@@ -542,6 +601,35 @@ func (w *World) ComputeHeights() {
 	w.HDirty = true
 }
 
+// Abstand jeder Felskachel zum nächsten Nicht-Fels (für ansteigende Berge)
+func (w *World) rockDist() {
+	n := w.N
+	w.RDist = make([]uint8, n*n)
+	var q []int
+	for i, t := range w.Terr {
+		if t != TRock || w.Dep[i] != 0 {
+			q = append(q, i)
+		} else {
+			w.RDist[i] = 255
+		}
+	}
+	for len(q) > 0 {
+		i := q[0]
+		q = q[1:]
+		x, y := i%n, i/n
+		for _, d := range [][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+			if !w.In(x+d[0], y+d[1]) {
+				continue
+			}
+			j := w.Idx(x+d[0], y+d[1])
+			if w.RDist[j] == 255 {
+				w.RDist[j] = w.RDist[i] + 1
+				q = append(q, j)
+			}
+		}
+	}
+}
+
 func (w *World) HC(x, y int) float64 {
 	x, y = clampi(x, 0, w.N), clampi(y, 0, w.N)
 	return float64(w.Hgt[y*(w.N+1)+x])
@@ -556,7 +644,11 @@ func (w *World) HeightAt(x, z float64) float64 {
 	fx, fz := x-float64(xi), z-float64(zi)
 	a, b := w.HC(xi, zi), w.HC(xi+1, zi)
 	c, d := w.HC(xi, zi+1), w.HC(xi+1, zi+1)
-	return a*(1-fx)*(1-fz) + b*fx*(1-fz) + c*(1-fx)*fz + d*fx*fz
+	// gleiche Dreiecksteilung wie das gezeichnete Gelände
+	if fx+fz <= 1 {
+		return a + (b-a)*fx + (c-a)*fz
+	}
+	return d + (c-d)*(1-fx) + (b-d)*(1-fz)
 }
 
 // Ebnet die Fläche unter einem Gebäude ein und liefert die Bauhöhe

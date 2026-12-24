@@ -5,6 +5,28 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yz
 float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
   return mix(mix(hash12(i),hash12(i+vec2(1,0)),u.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),u.x), u.y); }
 float fbm(vec2 p){ float v=0.0, a=0.5; for(int i=0;i<4;i++){ v+=a*vnoise(p); p*=2.03; a*=0.5; } return v; }
+// Krater: liefert Gefälle (xy) und Höhe (z), Zellen mit zufälliger Größe
+vec3 craterLayer(vec2 p, float cell, float dens, float seed){
+  vec2 q = p/cell; vec2 ic = floor(q); vec3 o = vec3(0.0);
+  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+    vec2 c = ic + vec2(i,j);
+    if(hash12(c+seed) > dens) continue;
+    vec2 ctr = c + vec2(hash12(c+seed+3.7), hash12(c+seed+8.1));
+    float rad = 0.16 + 0.44*pow(hash12(c+seed+5.5), 2.5);
+    vec2 d = q-ctr; float l = length(d)/rad;
+    l *= 1.0 + 0.10*sin(atan(d.y,d.x)*3.0 + c.x*2.0);
+    if(l > 1.7 || l < 0.0001) continue;
+    float dep = rad*0.55; float g, h;
+    if(l < 1.0){ g = 2.0*l*smoothstep(0.25,0.8,l); h = l*l-0.75; }
+    else { float t=(1.7-l)/0.7; g = -0.8*t; h = 0.25*t*t; }
+    o.xy += normalize(d)*g*dep/rad*0.55; o.z += h*dep;
+  }
+  return o;
+}
+vec3 craters(vec2 p){
+  vec2 w = p + 0.8*vec2(vnoise(p*0.3), vnoise(p*0.3+9.0));
+  return craterLayer(w, 13.0, 0.55, 1.0) + craterLayer(w, 5.3, 0.45, 21.0)*0.8 + craterLayer(w, 1.9, 0.4, 47.0)*0.55;
+}
 `
 
 const vsMesh = `#version 330 core
@@ -17,8 +39,10 @@ uniform mat4 uVP;
 uniform mat4 uModel;
 uniform int uInst;
 uniform float uTime;
-out vec3 vPos; out vec3 vNrm; out vec4 vCol; out float vH;
+out vec3 vPos; out vec3 vNrm; out vec4 vCol; out float vH; out vec3 vLoc; out vec3 vLN; out vec4 vRot;
 void main(){
+  vLoc = aPos; vLN = aNrm;
+  vRot = uInst==1 ? vec4(cos(iPos.w), sin(iPos.w), iPos.x, iPos.z) : vec4(1.0,0.0,0.0,0.0);
   vec3 p = aPos; vec3 n = aNrm; vec4 col = aCol; vec3 wp;
   if(uInst==1){
     float c=cos(iPos.w), s=sin(iPos.w);
@@ -39,7 +63,8 @@ void main(){
 }`
 
 const fsMesh = `#version 330 core
-in vec3 vPos; in vec3 vNrm; in vec4 vCol; in float vH;
+in vec3 vPos; in vec3 vNrm; in vec4 vCol; in float vH; in vec3 vLoc; in vec3 vLN; in vec4 vRot;
+uniform sampler2DArray uTexA; uniform sampler2DArray uTexN; uniform float uSeed; uniform int uTexOn;
 uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uGnd; uniform vec3 uCam;
 uniform sampler2DShadow uShadow; uniform mat4 uLightVP;
 uniform vec4 uTint; uniform float uAlpha; uniform float uTime; uniform vec3 uFog; uniform float uFogD;
@@ -70,12 +95,53 @@ float ggx(vec3 N, vec3 V, vec3 L, float rough, float f0){
   float G = (nl/(nl*(1.0-k)+k))*(nv/(nv*(1.0-k)+k));
   return D*F*G/max(4.0*nl*nv, 0.001)*nl;
 }
+// Textur auf die Hauptachse projizieren; rgb = Farbfaktor, bump verändert die Normale
+vec3 surf(float layer, vec3 p, vec3 ln, float sc, float bump, inout vec3 N, out float rough, out float hgt){
+  rough = 0.8; hgt = 0.5;
+  if(uTexOn==0) return vec3(1.0);
+  vec3 a = abs(ln); vec2 uv; vec3 T, B;
+  if(a.y >= a.x && a.y >= a.z){ uv = p.xz; T = vec3(1,0,0); B = vec3(0,0,1); }
+  else if(a.x >= a.z){ uv = vec2(p.z, -p.y); T = vec3(0,0,1); B = vec3(0,-1,0); }
+  else { uv = vec2(p.x, -p.y); T = vec3(1,0,0); B = vec3(0,-1,0); }
+  vec4 c = texture(uTexA, vec3(uv*sc, layer));
+  vec4 n = texture(uTexN, vec3(uv*sc, layer));
+  vec2 d = (n.xy*2.0-1.0)*bump;
+  N = normalize(N + T*d.x + B*d.y);
+  rough = n.z; hgt = c.a;
+  return c.rgb*2.0;
+}
+vec3 triplanar(float layer, vec3 p, vec3 n, float sc, float bump, inout vec3 N, out float hgt){
+  hgt = 0.5;
+  if(uTexOn==0) return vec3(1.0);
+  vec3 w = pow(abs(n), vec3(4.0)); w /= w.x+w.y+w.z;
+  vec4 cx = texture(uTexA, vec3(vec2(p.z,-p.y)*sc, layer)), cy = texture(uTexA, vec3(p.xz*sc, layer)), cz = texture(uTexA, vec3(vec2(p.x,-p.y)*sc, layer));
+  vec2 nx = texture(uTexN, vec3(vec2(p.z,-p.y)*sc, layer)).xy*2.0-1.0, ny = texture(uTexN, vec3(p.xz*sc, layer)).xy*2.0-1.0, nz = texture(uTexN, vec3(vec2(p.x,-p.y)*sc, layer)).xy*2.0-1.0;
+  N = normalize(N + bump*(w.x*vec3(0.0,-nx.y,nx.x) + w.y*vec3(ny.x,0.0,ny.y) + w.z*vec3(nz.x,-nz.y,0.0)));
+  vec4 c = cx*w.x + cy*w.y + cz*w.z;
+  hgt = c.a;
+  return c.rgb*2.0;
+}
+// Wandfarben: jedes Haus bekommt einen eigenen Ton
+vec3 wallTone(vec3 c, float seed){
+  float l = dot(c, vec3(0.3,0.59,0.11));
+  float sat = (max(c.r,max(c.g,c.b)) - min(c.r,min(c.g,c.b)))/max(max(c.r,max(c.g,c.b)), 0.01);
+  vec3 tone = vec3(1.0,0.985,0.95);
+  if(seed > 0.0){
+    float k = fract(seed*7.13);
+    tone = k<0.28 ? vec3(1.05,1.02,0.96) : k<0.46 ? vec3(1.10,0.93,0.74) : k<0.60 ? vec3(1.08,0.80,0.64) : k<0.76 ? vec3(0.86,0.95,1.05) : k<0.90 ? vec3(0.92,0.98,0.86) : vec3(0.78,0.80,0.84);
+    tone *= 0.92 + 0.16*fract(seed*3.77);
+  }
+  return mix(c, l*tone*1.22, 0.92*(1.0-smoothstep(0.35,0.6,sat)));
+}
 void main(){
   if(uClip==1 && vPos.y < -0.02) discard;
   vec3 N = normalize(vNrm);
+  vec3 LN = normalize(vLN);
   if(!gl_FrontFacing) N = -N;
   int m = int(vCol.a+0.5);
   vec3 alb = vCol.rgb;
+  float texR = 0.8, texH = 0.5;
+  vec3 G0 = N;
   vec3 V = normalize(uCam - vPos);
   float sh = shadowAt(vPos, N) * (1.0 - 0.45*cloudAt(vPos));
   float ndl = max(dot(N,uSun),0.0);
@@ -83,34 +149,124 @@ void main(){
   vec3 emis = vec3(0.0);
   vec3 extra = vec3(0.0);
   if(m==6){
-    float n1 = fbm(vPos.xz*0.35), n2 = fbm(vPos.xz*3.0+7.0), n3 = vnoise(vPos.xz*14.0);
-    alb *= 0.72 + 0.45*n1 + 0.18*n2 + 0.08*n3;
-    // sattere, dunklere Grasflecken
-    alb = mix(alb, alb*vec3(0.75,0.95,0.7), smoothstep(0.45,0.7,n1)*step(0.25,vPos.y)*(1.0-uMoon));
-    alb *= 1.0 - 0.38*uMoon;
+    float n1 = fbm(vPos.xz*0.35), n2 = fbm(vPos.xz*3.0+7.0);
     float slope = 1.0 - N.y;
-    alb = mix(alb, vec3(0.20,0.19,0.18)*(0.8+0.4*n2), smoothstep(0.28,0.55,slope));
+    if(uMoon > 0.5){
+      vec3 cr = craters(vPos.xz);
+      N = normalize(N + vec3(-cr.x, 0.0, -cr.y)*0.9);
+      float h;
+      vec3 tr = triplanar(1.0, vPos, G0, 0.22, 0.5, N, h);
+      vec3 ts = triplanar(2.0, vPos, G0, 0.35, 0.18, N, h);
+      alb *= mix(ts, tr, smoothstep(0.12,0.4,slope))*(0.62 + 0.35*n1);
+      alb *= 1.0 + clamp(cr.z, -0.3, 0.3)*0.9;
+    } else {
+      // Bodenarten aus der Kachelfarbe ableiten und mit Texturhöhe verzahnen
+      float mx = max(alb.r, alb.g);
+      float rockW = smoothstep(0.48, 0.66, alb.b/max(mx,0.001));
+      float sandW = smoothstep(0.32, 0.60, alb.r);
+      float hg, hr, hs; vec3 Ng = N, Nr = N, Ns = N;
+      vec3 tg = triplanar(0.0, vPos, vec3(0,1,0), 0.34, 0.55, Ng, hg);
+      vec3 tg2 = texture(uTexA, vec3(vPos.zx*0.071, 0.0)).rgb*2.0;
+      vec3 tr = triplanar(1.0, vPos, G0, 0.30, 1.0, Nr, hr);
+      vec3 ts = triplanar(2.0, vPos, vec3(0,1,0), 0.42, 0.45, Ns, hs);
+      rockW = clamp(rockW + smoothstep(0.17, 0.36, slope), 0.0, 1.0);
+      rockW = smoothstep(0.35, 0.65, rockW + (hr-hg)*0.7);
+      sandW = smoothstep(0.35, 0.65, sandW*(1.0-rockW) + (n2-0.5)*0.5);
+      vec3 gA = mix(vec3(0.050,0.105,0.022), vec3(0.115,0.165,0.040), smoothstep(0.3,0.7,n1));
+      gA = mix(gA, vec3(0.20,0.17,0.075), smoothstep(-0.02, -0.12, vCol.g - vCol.r + 0.06)*0.75);
+      gA = mix(gA, vec3(0.17,0.15,0.07), smoothstep(0.62,0.80,n2)*0.35);
+      vec3 rA = mix(vec3(0.135,0.128,0.118), vec3(0.245,0.222,0.188), n1)*(0.85+0.3*fbm(vPos.xy*vec2(0.4,3.0)));
+      vec3 sA = vec3(0.70,0.57,0.37)*(0.85+0.25*n1);
+      sA *= mix(0.62, 1.0, smoothstep(0.0, 0.12, vPos.y));
+      vec3 mos = mix(tg, tg2, 0.45);
+      alb = mix(gA*mos, sA*ts, sandW);
+      N = mix(Ng, Ns, sandW);
+      // Moos auf flachen Felsen
+      rA = mix(rA, gA*1.2, smoothstep(0.86,0.97,G0.y)*smoothstep(0.45,0.6,n2)*0.8);
+      alb = mix(alb, rA*tr*1.25, rockW);
+      N = normalize(mix(N, Nr, rockW));
+    }
     specK = 0.03;
-  } else if(m==1){ specK = 0.45; shin = 70.0; }
-  else if(m==7){ specK = 0.9; shin = 90.0; }
-  else if(m==2){
-    vec2 uv = abs(N.x)>0.5 ? vec2(vPos.z, vPos.y) : (abs(N.z)>0.5 ? vec2(vPos.x, vPos.y) : vPos.xz);
-    vec2 g = fract(uv*vec2(5.0, 6.5));
-    vec2 cell = floor(uv*vec2(5.0,6.5));
-    float glass = step(0.07,g.x)*step(0.12,g.y);
-    vec3 R = reflect(-V,N);
-    float fres = 0.18 + 0.82*pow(1.0-max(dot(N,V),0.0), 4.0);
-    vec3 frameC = vec3(0.82,0.85,0.88);
-    vec3 glassC = vec3(0.03,0.07,0.11);
-    alb = mix(frameC, glassC, glass);
-    extra = skyRefl(R)*fres*glass*0.9;
-    float lit = step(0.7, hash12(cell+floor(vPos.xz*0.37)*13.0));
-    float tintv = hash12(cell*1.7+3.0);
-    alb = mix(alb, alb*vec3(0.85,0.95,1.15), glass*tintv*0.6);
-    emis = glass*lit*mix(vec3(1.0,0.72,0.42), vec3(0.75,0.85,1.0), step(0.8, tintv))*(uNight*0.75);
-    specK = mix(0.3, 1.5, glass); shin = 180.0;
   }
-  else if(m==3){ emis = alb*(2.2+uNight*2.0); }
+  else if(m==0 || m==1 || m==7){
+    bool up = LN.y > 0.6;
+    if(m!=7) alb = wallTone(alb, uSeed);
+    if(m==7){ alb *= mix(vec3(1.0), surf(6.0, vLoc, LN, 0.55, 0.30, N, texR, texH), 0.85); }
+    else if(up && vLoc.y < 0.10){ alb *= surf(4.0, vLoc, LN, 0.72, 0.35, N, texR, texH); }
+    else if(up){ alb *= mix(vec3(1.0), surf(7.0, vLoc, LN, 0.55, 0.30, N, texR, texH), 0.95); }
+    else { alb *= surf(5.0, vLoc, LN, 0.62, 0.45, N, texR, texH);
+      // Schmutz am Sockel, Regenspuren unter Kanten
+      alb *= mix(vec3(0.74,0.70,0.64), vec3(1.0), smoothstep(0.0, 0.32, vLoc.y + 0.12*vnoise(vLoc.xz*7.0))); }
+    if(m==1){ specK = 0.34; shin = 60.0; }
+    if(m==7){ specK = 0.9; shin = mix(110.0, 18.0, texR); }
+    specK *= mix(1.0, 0.45, texR);
+  }
+  else if(m==12){
+    alb *= surf(3.0, vPos, vec3(0,1,0), 0.42, 0.35, N, texR, texH)*1.35;
+    float wet = 1.0 - texR; specK = 0.10 + wet*0.8; shin = 40.0;
+    alb *= 0.88 + 0.24*vnoise(vPos.xz*0.6);
+  }
+  else if(m==13){ alb *= surf(4.0, vPos, LN, 0.95, 0.35, N, texR, texH); specK = 0.12; }
+  else if(m==14){
+    // Fahrbahnmarkierung: matte Farbe mit Abrieb, nachts dezent leuchtend
+    float ab = uTexOn==1 ? texture(uTexA, vec3(vPos.xz*0.7, 3.0)).r*2.0 : 1.0;
+    float lum = max(alb.r, max(alb.g, alb.b));
+    emis = alb*uNight*0.55;
+    alb = mix(alb, vec3(lum)*0.75, 0.55)*clamp(ab*1.15, 0.45, 1.0);
+  }
+  else if(m==15){
+    // Druckkuppel: Wabenstreben, dahinter begrünter, warm beleuchteter Innenraum
+    float az = atan(LN.z, LN.x)*3.8197; float el = asin(clamp(LN.y,-1.0,1.0))*5.0;
+    vec2 q = vec2(az*0.75, el*0.75);
+    vec2 g = abs(fract(q) - 0.5);
+    float dg = abs(fract(q.x+q.y)-0.5);
+    float strut = max(max(smoothstep(0.455,0.475,g.x), smoothstep(0.445,0.47,g.y)), smoothstep(0.462,0.48,dg));
+    vec3 R = reflect(-V, N);
+    vec3 rv = refract(-V, N, 0.8);
+    vec2 ip = vLoc.xz + rv.xz*0.9;
+    float gn = vnoise(ip*7.0), gb = vnoise(ip*2.6+4.0);
+    vec3 inside = mix(vec3(0.05,0.16,0.05), vec3(0.16,0.30,0.08), gn);
+    inside = mix(inside, vec3(0.30,0.24,0.17), smoothstep(0.66,0.70,gb));
+    inside *= 0.55 + 0.45*clamp(1.0-length(vLoc.xz-ip)*0.8, 0.0, 1.0);
+    float lamp = smoothstep(0.80,0.95, vnoise(ip*11.0+2.0));
+    float fres = 0.05 + 0.95*pow(1.0-max(dot(N,V),0.0), 4.0);
+    alb = mix(inside*0.55, vec3(0.70,0.72,0.75), strut);
+    emis = (1.0-strut)*(inside*(0.35+0.9*uNight) + vec3(1.0,0.72,0.40)*lamp*(0.6+1.2*uNight));
+    extra = (vec3(0.10,0.13,0.17) + vec3(0.55,0.65,0.80)*fres*0.6)*(1.0-strut);
+    specK = mix(2.2, 0.4, strut); shin = 220.0;
+  }
+  else if(m==2){
+    vec3 wl = vLoc;
+    vec2 uv = abs(LN.x)>0.5 ? vec2(wl.z, wl.y) : (abs(LN.z)>0.5 ? vec2(wl.x, wl.y) : wl.xz);
+    vec2 sc = vec2(4.0, 5.5);
+    vec2 g = fract(uv*sc);
+    vec2 cell = floor(uv*sc);
+    vec2 fw = fwidth(uv*sc);
+    float lod = clamp(1.0 - max(fw.x,fw.y)*1.2, 0.0, 1.0);
+    float glass = smoothstep(0.02,0.05+fw.x,g.x)*smoothstep(0.03,0.07+fw.y,g.y);
+    glass = mix(0.93, glass, lod);
+    vec3 R = reflect(-V,N);
+    float fres = 0.10 + 0.90*pow(1.0-max(dot(N,V),0.0), 4.0);
+    float hs = hash12(cell + floor(uSeed*97.0));
+    // Raum hinter der Scheibe: Decke hell, Rückwand, Vorhänge
+    float room = 0.35 + 0.65*g.y;
+    vec3 roomC = mix(vec3(0.05,0.065,0.08), vec3(0.16,0.13,0.10), step(0.62,hs))*room;
+    float cur = step(0.80,hs)*smoothstep(0.42,0.36,abs(g.x-0.5)-0.02*sin(g.y*20.0))*step(abs(g.x-0.5),0.5);
+    roomC = mix(roomC, vec3(0.34,0.31,0.27), cur*0.6);
+    vec3 frameC = vec3(0.16,0.17,0.19);
+    vec3 pane = vec3(0.60,0.80,0.92);
+    alb = mix(frameC, mix(roomC, pane*0.10, 0.45), glass);
+    // Spiegelung: Himmel oben, gegenüberliegende Fassaden unten
+    float sil = smoothstep(-0.03,0.05, R.y - 0.10 - 0.20*vnoise(vec2(atan(R.z,R.x)*5.0 + vPos.x*0.2, 1.0+uSeed*9.0)));
+    vec3 rf = mix(uGnd*0.55, skyRefl(R)*1.15, sil);
+    extra = rf*fres*glass*1.05;
+    float lit = step(0.62, hash12(cell*1.31 + floor(uSeed*61.0) + 3.0));
+    float tv = hash12(cell*1.7+3.0+uSeed);
+    vec3 lc = tv<0.70 ? vec3(1.0,0.66,0.34) : (tv<0.90 ? vec3(1.0,0.84,0.62) : vec3(0.60,0.80,1.0));
+    emis = glass*lit*lc*(0.45+0.75*g.y)*(0.6+0.6*fract(tv*13.0))*uNight*0.95;
+    specK = mix(0.2, 1.3, glass); shin = 180.0;
+  }
+  else if(m==3){ emis = alb*(0.75+uNight*1.7); }
   else if(m==9){ emis = alb*(0.12+uNight*7.0); }
   else if(m==10){
     vec2 q = vec2(vPos.x + vPos.z, vPos.y);
@@ -120,7 +276,19 @@ void main(){
     emis = mix(pal*0.35, pal, bars) * (0.9 + uNight*2.5);
     alb = vec3(0.02); specK = 0.6; shin = 120.0;
   }
-  else if(m==4){ specK=0.05; alb *= 0.9+0.2*vnoise(vPos.xz*3.0); }
+  else if(m==4){
+    // Laub: Blattstruktur, Farbstreuung je Baum, Licht scheint durch
+    vec3 lp = vLoc*1.0 + vec3(vRot.z, 0.0, vRot.w)*0.37;
+    vec3 Nl = N; vec3 tl = triplanar(0.0, lp, LN, 1.3, 1.5, Nl, texH);
+    N = normalize(mix(N, Nl, 0.8));
+    float tr = hash12(floor(vRot.zw*3.0));
+    alb *= mix(vec3(0.72,0.78,0.55), vec3(1.15,0.95,0.62), tr)*mix(vec3(1.0), tl*tl, 0.75);
+    alb = mix(dot(alb, vec3(0.3,0.59,0.11))*vec3(0.92,1.05,0.42), alb, 0.45);
+    alb *= 0.62 + 0.55*smoothstep(0.1, 0.9, LN.y*0.5+0.5);
+    float back = pow(max(dot(-V, uSun),0.0), 3.0)*0.5 + 0.12*max(0.0, dot(-N,uSun));
+    emis = alb*uSunCol*back*sh*vec3(0.9,1.0,0.5)*0.3;
+    specK = 0.05;
+  }
   else if(m==5){
     vec2 uv = vPos.xz*6.0;
     float grid = step(0.08,fract(uv.x))*step(0.08,fract(uv.y));
@@ -147,7 +315,7 @@ void main(){
     extra += skyRefl(reflect(-V,N)) * fr * (m==7 ? 0.6 : 0.12) * (1.0-rough);
   }
   // Kaustiken auf dem Meeresgrund
-  if(m==6 && vPos.y < 0.0){
+  if(m==6 && vPos.y < 0.0 && uMoon < 0.5){
     vec2 cp = vPos.xz*3.0;
     float c1 = vnoise(cp + vec2(uTime*0.6, uTime*0.4));
     float c2 = vnoise(cp*1.3 - vec2(uTime*0.5, -uTime*0.3));
@@ -155,6 +323,7 @@ void main(){
     emis += uSunCol * ca * 0.12 * smoothstep(-1.6, -0.05, vPos.y) * sh;
     alb *= mix(vec3(0.75,0.9,0.95), vec3(1.0), smoothstep(-1.5, 0.0, vPos.y));
   }
+  ndl = max(dot(N,uSun),0.0)*smoothstep(-0.05,0.15,dot(G0,uSun));
   vec3 col = amb*ao*0.42 + alb*uSunCol*ndl*sh + uSunCol*sp*sh + extra + emis;
   float d = length(uCam - vPos);
   float f = 1.0 - exp(-d*uFogD);
@@ -208,15 +377,12 @@ void main(){
   if(uMoon > 0.5){
     // Staubmeer des Mondes
     float sh = shadowAt(vPos);
-    float n1 = vnoise(p*0.35), n2 = vnoise(p*2.2), n3 = vnoise(p*9.0);
-    vec3 c = vec3(0.30,0.295,0.29)*(0.72 + 0.4*n1)*(0.88 + 0.16*n2)*(0.94+0.08*n3);
-    // kleine Krater
-    vec2 cc = floor(p*0.25);
-    vec2 cp = fract(p*0.25) - 0.5 - (vec2(hash12(cc), hash12(cc+5.3)) - 0.5)*0.5;
-    float cr = length(cp);
-    float rim = smoothstep(0.22, 0.18, cr) - smoothstep(0.18, 0.1, cr)*1.6;
-    c *= 1.0 + rim*0.22*step(0.55, hash12(cc+9.1));
-    vec3 col = c*(0.06 + uSunCol*0.42*max(uSun.y, 0.0)*sh);
+    float n1 = fbm(p*0.05), n2 = vnoise(p*2.2), n3 = vnoise(p*9.0);
+    vec3 cr = craters(p);
+    vec3 N = normalize(vec3(-cr.x*0.9 + (n2-0.5)*0.12, 1.0, -cr.y*0.9 + (vnoise(p*2.2+7.0)-0.5)*0.12));
+    vec3 c = vec3(0.235,0.230,0.225)*(0.60 + 0.75*n1)*(0.9+0.12*n2)*(0.94+0.1*n3);
+    c *= 1.0 + clamp(cr.z,-0.3,0.3)*0.9;
+    vec3 col = c*(0.05 + uSunCol*0.75*max(dot(N,uSun), 0.0)*sh);
     float d = length(uCam - vPos);
     col = mix(col, uFog, clamp(1.0 - exp(-d*uFogD), 0.0, 0.9));
     frag = vec4(col, 1.0);
@@ -284,19 +450,27 @@ void main(){
   float s = max(dot(dir, uRealSun), 0.0);
   col += uSunCol*(pow(s, 900.0)*10.0 + pow(s, 10.0)*0.3)*(1.0-uNight);
   // Sterne und Mond
-  vec2 sp = vec2(atan(dir.z, dir.x)*80.0, dir.y*160.0);
-  float st = step(0.985, hash12(floor(sp))) * hash12(floor(sp)+3.1);
-  col += vec3(0.9,0.95,1.0)*st*uNight*t*1.5;
+  float st = 0.0; vec3 stc = vec3(0.0);
+  for(int k=0;k<2;k++){
+    float den = k==0 ? 60.0 : 130.0;
+    vec2 sp = vec2(atan(dir.z, dir.x)*den, asin(clamp(dir.y,-1.0,1.0))*den);
+    vec2 c = floor(sp); float h = hash12(c + float(k)*31.0);
+    if(h < 0.72) continue;
+    vec2 o = vec2(hash12(c+1.7), hash12(c+4.3))*0.7+0.15;
+    float px = fwidth(dir.y)*den + 0.001;
+    float rr = max(0.035*(0.5+hash12(c+9.1)), px*0.8);
+    float v = smoothstep(rr, 0.0, length((sp-c-o)*vec2(sqrt(max(0.05,1.0-dir.y*dir.y)),1.0))) * (0.25+0.75*pow(hash12(c+3.1),3.0));
+    st += v; stc += v*mix(vec3(1.0,0.82,0.65), vec3(0.75,0.86,1.0), hash12(c+6.6));
+  }
+  col += stc*uNight*t*2.2;
   float m = max(dot(dir, -uRealSun), 0.0);
   col += vec3(0.8,0.85,1.0)*(pow(m, 1800.0)*4.0 + pow(m, 30.0)*0.08)*uNight;
   if(uMoon > 0.5){
     // Sterne immer sichtbar, dazu die Erde am Himmel
-    col += vec3(0.9,0.95,1.0)*st*1.4*smoothstep(0.0,0.15,dir.y);
-    float st2 = step(0.995, hash12(floor(sp*2.3)+7.0));
-    col += vec3(1.0,0.9,0.8)*st2*0.6*smoothstep(0.0,0.15,dir.y);
-    vec3 ed = normalize(vec3(-0.55, 0.42, -0.72));
+    col += stc*1.6*smoothstep(0.0,0.05,dir.y);
+    vec3 ed = normalize(vec3(-0.66, 0.155, -0.72));
     float e = dot(dir, ed);
-    float R = 0.075;
+    float R = 0.085;
     float cr = cos(R);
     vec3 ax = normalize(cross(ed, vec3(0.0,1.0,0.0)));
     vec3 ay = cross(ax, ed);
@@ -309,7 +483,7 @@ void main(){
       vec3 ec = mix(vec3(0.05,0.2,0.6), vec3(0.25,0.45,0.2), land);
       ec = mix(ec, vec3(0.95), cl*0.85);
       float lit = clamp(dot(n, normalize(vec3(0.7,0.25,0.65))), 0.0, 1.0);
-      vec3 night = vec3(1.0,0.75,0.4)*land*smoothstep(0.3,0.0,lit)*step(0.6, hash12(floor(q*60.0)))*0.5;
+      vec3 night = vec3(1.0,0.75,0.4)*land*smoothstep(0.12,0.0,lit)*smoothstep(0.62,0.85, vnoise(q*38.0))*0.55;
       col = ec*(0.04 + lit*1.4) + night + vec3(0.3,0.5,1.0)*pow(1.0-n.z, 3.0)*lit*0.8;
     } else {
       col += vec3(0.25,0.45,1.0)*exp(-(sqrt(r2)-1.0)*18.0)*0.25*step(1.0, r2);
@@ -532,7 +706,7 @@ void main(){
   vec2 p = vPos.xz*0.022 + vec2(uTime*0.012, uTime*0.007);
   float n = fbm(p);
   float n2 = fbm(p*3.1 + 4.0);
-  float d = smoothstep(0.5 - uStorm*0.15, 0.85, n + (n2-0.5)*0.25);
+  float d = smoothstep(0.56 - uStorm*0.2, 0.86, n + (n2-0.5)*0.35);
   float a = d * 0.82 * uFade;
   if(a < 0.003) discard;
   float shade = 0.65 + 0.35*smoothstep(0.4, 0.9, n2);

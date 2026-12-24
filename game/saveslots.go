@@ -195,11 +195,11 @@ func loadThumb(path string) *Sprite {
 // ---------------------------------------------------------------- Fenster zum Speichern/Laden
 
 type SlotDialog struct {
-	Open   bool
-	SaveTo bool // true = speichern, false = laden
-	list   []slotInfo
-	scroll int
-	sel    int
+	Open       bool
+	SaveTo     bool // true = speichern, false = laden
+	list       []slotInfo
+	scroll     int
+	sel        int
 	confirmDel string
 }
 
