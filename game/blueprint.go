@@ -191,7 +191,7 @@ func (g *Game) goodRatesOn(isl int) (prod, cons [NumGoods]float64) {
 		}
 		if b.T == BHouse {
 			for _, nd := range Tiers[b.Tier].Needs {
-				if nd.Good >= 0 {
+				if nd.Good >= 0 && g.serves(b.Tier, nd.Good) {
 					cons[nd.Good] += b.Res * nd.Rate * g.needMul()
 				}
 			}
@@ -200,7 +200,7 @@ func (g *Game) goodRatesOn(isl int) (prod, cons [NumGoods]float64) {
 		if bt.Out < 0 || bt.Cycle <= 0 || b.Status != StOK {
 			continue
 		}
-		r := 60 / bt.Cycle
+		r := 60 / bt.Cycle * g.prodMul() * b.workMul() * g.typeMul(b.T)
 		prod[bt.Out] += r
 		for _, in := range bt.In {
 			cons[in] += r
@@ -274,11 +274,11 @@ func (g *Game) drawStats(c *Canvas) {
 	case 1:
 		cw := pw - 48
 		chH := (ph - 150) / 2
-		g.drawChart(c, x0, y0, cw, chH, "Einwohner", func(h HistPoint) [3]float64 {
-			return [3]float64{float64(h.Pop[0]), float64(h.Pop[1]), float64(h.Pop[2])}
-		}, []RGB{Tiers[0].Col, Tiers[1].Col, Tiers[2].Col}, []string{Tiers[0].Plural, Tiers[1].Plural, Tiers[2].Plural})
-		g.drawChart(c, x0, y0+chH+40, cw, chH, "Credits", func(h HistPoint) [3]float64 {
-			return [3]float64{h.Credits, -1, -1}
+		g.drawChart(c, x0, y0, cw, chH, "Einwohner", func(h HistPoint) [NumTiers]float64 {
+			return [NumTiers]float64{float64(h.Pop[0]), float64(h.Pop[1]), float64(h.Pop[2]), float64(h.Pop[3])}
+		}, []RGB{Tiers[0].Col, Tiers[1].Col, Tiers[2].Col, Tiers[3].Col}, []string{Tiers[0].Plural, Tiers[1].Plural, Tiers[2].Plural, Tiers[3].Plural})
+		g.drawChart(c, x0, y0+chH+40, cw, chH, "Credits", func(h HistPoint) [NumTiers]float64 {
+			return [NumTiers]float64{h.Credits, -1, -1, -1}
 		}, []RGB{cGold}, []string{"Credits"})
 	case 2:
 		tr := g.treatyIncome()
@@ -342,7 +342,7 @@ func (g *Game) ownedIslands() int {
 	return n
 }
 
-func (g *Game) drawChart(c *Canvas, x, y, w, h int, title string, val func(HistPoint) [3]float64, cols []RGB, names []string) {
+func (g *Game) drawChart(c *Canvas, x, y, w, h int, title string, val func(HistPoint) [NumTiers]float64, cols []RGB, names []string) {
 	c.Text(FBold, x, y, title, cText)
 	lx := x + TextW(FBold, title) + 24
 	for i, n := range names {

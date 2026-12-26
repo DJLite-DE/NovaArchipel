@@ -60,6 +60,7 @@ type UIState struct {
 	ShowAch      bool
 	Tilt         float64 // zusätzliche Kameraneigung (mittlere Maustaste)
 	ShowLog      bool
+	TechTab      int
 	leftY        int
 	Overlay      int
 	tabRect      [NumCats][4]int
@@ -769,7 +770,7 @@ func (g *Game) drawStore(c *Canvas) {
 		ft = T("Fruchtbarkeit: ") + strings.Join(fs, ", ")
 	}
 	prod, cons := g.goodRatesOn(I.ID)
-	popd := I.Pop[0]+I.Pop[1]+I.Pop[2] > 0
+	popd := I.Pop[0]+I.Pop[1]+I.Pop[2]+I.Pop[3] > 0
 	low := 0
 	for gd := 0; gd < NumGoods; gd++ {
 		col, row := gd%2, gd/2
@@ -780,6 +781,9 @@ func (g *Game) drawStore(c *Canvas) {
 		short := popd && cons[gd] > 0 && net < -0.05 && float64(v) < -net*5
 		if usedAsNeed(gd) && popd && cons[gd] > 0 && I.Sat[gd] < 0.6 {
 			short = true
+		}
+		if short && v == 0 && prod[gd] == 0 && !basicNeed(gd) && usedAsNeed(gd) {
+			short = false // freiwillige Ware, die noch gar nicht hergestellt wird
 		}
 		warn := !short && cons[gd] > 0 && net < -0.05
 		tc := cText
@@ -823,10 +827,26 @@ func (g *Game) drawStore(c *Canvas) {
 		}
 	}
 	if low > 0 {
-		c.Text(FSmall, x+14, y+37, Tf("Mangel bei %d Waren", low), cRed)
+		msg := Tf("Mangel bei %d Waren", low)
+		if low == 1 {
+			msg = T("Mangel bei 1 Ware")
+		}
+		c.Text(FSmall, x+14, y+37, msg, cRed)
 	} else {
 		c.Text(FSmall, x+14, y+37, ft, cDim)
 	}
+}
+
+// gehört die Ware bei irgendeiner Stufe zu den Pflichtbedürfnissen?
+func basicNeed(gd int) bool {
+	for _, t := range Tiers {
+		for k, n := range t.Needs {
+			if n.Good == gd && k < t.Basic {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func usedAsNeed(gd int) bool {
@@ -950,7 +970,7 @@ func (g *Game) drawBuildBar(c *Canvas) {
 	}
 	c.TextC(FSmall, bx+tabW/2, y+44, "Ansicht", RGB{220, 236, 255})
 	if hov {
-		u.setTip(T("Überlagerung (O): ")+OverlayNames[u.Overlay], "Einfluss, Energie, Versorgung, Brandschutz, Straßenanbindung")
+		u.setTip(T("Überlagerung (O): ")+OverlayNames[u.Overlay], "Einfluss, Energie, Versorgung, Brandschutz, Straßenanbindung, Nachbarschaft")
 	}
 	if u.clicked(bx, y+8, tabW, 56) {
 		u.Overlay = (u.Overlay + 1) % len(OverlayNames)
@@ -1068,6 +1088,9 @@ func (g *Game) buildTip(t int, I *Island) {
 		s += Tf(" (%.0f s)", bt.Cycle)
 		tip = append(tip, s)
 	}
+	if f := areaFx[t]; f.R > 0 {
+		tip = append(tip, Tf("Wohnqualität: %+.0f für Häuser im Umkreis von %.0f", f.Home, f.R))
+	}
 	if bt.Radius > 0 && t != BKontor && t != BLager {
 		tip = append(tip, T("Wirkungsradius: ")+itoa(bt.Radius))
 	}
@@ -1104,6 +1127,7 @@ func (g *Game) drawTooltip(c *Canvas) {
 			y = c.H - 222 - h
 		}
 	}
+	c.FillRect(x, y, w, h, RGB{12, 18, 30}, 255)
 	c.Fabric(x, y, w, h, RGB{14, 22, 42}, 248)
 	c.Marble(x+1, y+1, w-2, 28, 255)
 	c.Rect(x, y, w, h, uiGold, 230)
@@ -1134,15 +1158,22 @@ func (g *Game) drawInfo(c *Canvas, b *Building) {
 	h := 200
 	switch {
 	case b.T == BHouse:
-		h = 250 + len(Tiers[b.Tier].Needs)*30 + 40
+		h = 262 + len(Tiers[b.Tier].Needs)*26 + 44
+		if Tiers[b.Tier].Want > 0 {
+			h += 18
+		}
 	case b.T == BKontor:
 		h = 130 + NumGoods*24 + 20
 	case bt.Out >= 0:
-		h = 300
+		h = 326
 	case b.T == BWerft:
 		h = 220
 	}
-	h = imin(h, c.H-y-176)
+	if b.T == BHouse || b.T == BKontor {
+		h = imin(h, c.H-y-12)
+	} else {
+		h = imin(h, c.H-y-176)
+	}
 	u.panel(c, x, y, w, h)
 	c.Marble(x+4, y+4, w-8, 74, 255)
 	c.FillRect(x+4, y+78, w-8, 1, uiGold, 220)
@@ -1171,15 +1202,57 @@ func (g *Game) drawInfo(c *Canvas, b *Building) {
 		yy += 22
 		bar(c, x+16, yy, w-32, 8, b.Res/float64(tier.MaxRes), tier.Col)
 		yy += 18
-		tax := b.Res * tier.Tax
-		c.Text(FSmall, x+16, yy, Tf("Steuern: bis %.0f Credits/min", tax), cGold)
-		yy += 26
-		c.Text(FSmall, x+16, yy, "BEDÜRFNISSE", cAccent)
-		yy += 20
+		c.Text(FSmall, x+16, yy, Tf("Steuern: %.0f Credits/min", g.houseTax(b)), cGold)
+		c.TextR(FSmall, x+w-16, yy, Tf("Wohnqualität %+.0f", b.Qual), qualCol(b.Qual))
+		if u.inside(x+w/2, yy-4, w/2, 24) {
+			ls := []string{}
+			for _, f := range g.areaFactors(BHouse, b.X, b.Y, b.Isl, b.ID) {
+				ls = append(ls, factorLine(f, true))
+			}
+			if len(ls) == 0 {
+				ls = append(ls, T("Nichts in der Nähe wirkt auf dieses Haus."))
+			}
+			u.setTip(append(append([]string{Tf("Wohnqualität %+.0f", b.Qual)}, ls...), "", T("Jeder Punkt ändert die Steuern um 1 %."))...)
+		}
+		yy += 24
+		c.Text(FSmall, x+16, yy, "GRUNDBEDÜRFNISSE", cAccent)
+		yy += 18
 		for k, nd := range tier.Needs {
 			f := 0.0
 			if k < len(b.Fulfil) {
 				f = b.Fulfil[k]
+			}
+			if k == tier.Basic {
+				met := 0
+				for j := k; j < len(b.Fulfil); j++ {
+					if b.Fulfil[j] >= 0.9 {
+						met++
+					}
+				}
+				col := cAccent
+				if met >= tier.Want {
+					col = cGreen
+				}
+				c.Text(FSmall, x+16, yy, Tf("AUSWAHL: %d VON %d NÖTIG", met, tier.Want), col)
+				if ex := met - tier.Want; ex > 0 {
+					c.TextR(FSmall, x+w-16, yy, Tf("+%.0f %% Steuern", float64(ex)*g.extraBonus()*100), cGold)
+				}
+				yy += 18
+			}
+			if nd.Good >= 0 && k >= tier.Basic {
+				// Ware für diese Stufe an- oder abwählen
+				off := !g.serves(b.Tier, nd.Good)
+				if u.inside(x+10, yy-2, w-20, 26) {
+					c.RoundRect(x+10, yy-2, w-20, 26, 5, RGB{60, 90, 130}, 70)
+					u.setTip(Goods[nd.Good].Name, T("Klick: an diese Bevölkerungsstufe liefern oder nicht."), T("Abgewählte Waren bleiben für andere Stufen übrig."))
+				}
+				if u.clicked(x+10, yy-2, w-20, 26) {
+					g.NoServe[b.Tier][nd.Good] = !off
+					PlaySfx(SfxClick)
+				}
+				if off {
+					c.TextR(FSmall, x+w-20, yy+3, "abgewählt", RGB{150, 130, 110})
+				}
 			}
 			if nd.Good >= 0 {
 				c.Blit(GoodIcon(nd.Good, 22), x+16, yy)
@@ -1190,18 +1263,23 @@ func (g *Game) drawInfo(c *Canvas, b *Building) {
 				c.BlitScaled(spr, x+16, yy, fw, fh)
 				c.Text(FNormal, x+44, yy+2, BTypes[nd.Service].Name, cText)
 			}
-			bar(c, x+w-120, yy+8, 100, 7, f, satCol(f))
-			yy += 30
+			if g.serves(b.Tier, nd.Good) {
+				bar(c, x+w-120, yy+8, 100, 7, f, satCol(f))
+			}
+			yy += 26
 		}
 		yy += 4
 		if !b.Conn {
 			c.Text(FNormal, x+16, yy, "Keine Straßenanbindung an ein Lager!", cRed)
 		} else if b.Tier+1 < NumTiers {
 			next := &Tiers[b.Tier+1]
-			msg := T("Aufstieg zu ") + T(next.Plural) + T(": alle Bedürfnisse erfüllen")
+			msg := T("Aufstieg zu ") + T(next.Plural) + T(": Grundbedürfnisse und genug aus der Auswahl erfüllen")
 			col := cDim
 			if g.MaxPop[b.Tier] < next.UnlockPop {
 				msg = Tf("Aufstieg ab %d %s möglich", next.UnlockPop, tier.Plural)
+			} else if !qualOK(next, b.Qual) {
+				msg = Tf("%s ziehen erst ab +%.0f Wohnqualität ein. Grünanlagen helfen, Fabriken stören.", next.Plural, next.MinQual)
+				col = cGold
 			} else {
 				cs := []string{}
 				for k, m := range next.UpCost {
@@ -1239,7 +1317,7 @@ func (g *Game) drawInfo(c *Canvas, b *Building) {
 			c.Text(FSmall, x+42, yy+2, Goods[gd].Name, cText)
 			c.TextR(FSmall, x+175, yy+2, fmtNum(int(I.Stock[gd])), cText)
 			buy := int(float64(Goods[gd].Price) * 1.3 * 10)
-			sell := int(float64(Goods[gd].Price) * 0.7 * 10)
+			sell := int(float64(Goods[gd].Price) * g.sellMul() * 10)
 			if u.button(c, x+186, yy, 66, 20, "-"+fmtNum(buy), g.Credits >= float64(buy) && I.Stock[gd]+10 <= float64(I.Cap)) {
 				g.Credits -= float64(buy)
 				I.Stock[gd] += 10
@@ -1290,6 +1368,20 @@ func (g *Game) drawInfo(c *Canvas, b *Building) {
 		bar(c, cx+42, yy+12, w-32-(cx+42-x-16), 8, b.Prog, cAccent)
 		yy += 44
 		c.Text(FSmall, x+16, yy, Tf("Unterhalt: %d Credits/min   Energie: %d", bt.Upkeep, -bt.Energy), cDim)
+		yy += 22
+		wk := (b.workMul() - 1) * 100
+		c.Text(FNormal, x+16, yy, "Standort", cDim)
+		c.TextR(FNormal, x+w-16, yy, Tf("%+.0f %%", wk), qualCol(math.Round(wk)))
+		if u.inside(x+10, yy-3, w-20, 26) {
+			ls := []string{}
+			for _, f := range g.areaFactors(b.T, b.X, b.Y, b.Isl, b.ID) {
+				ls = append(ls, factorLine(f, false))
+			}
+			if len(ls) == 0 {
+				ls = append(ls, T("Zulieferer, Abnehmer oder ein Lager in der Nähe bringen Bonus."))
+			}
+			u.setTip(append([]string{T("Standort")}, ls...)...)
+		}
 		lab := "Pausieren"
 		if b.Paused {
 			lab = "Fortsetzen"
@@ -1311,7 +1403,7 @@ func (g *Game) drawInfo(c *Canvas, b *Building) {
 			c.Text(FNormal, x+16, yy, Tf("Erzeugt %d Energie", bt.Energy), cGold)
 			yy += 24
 		}
-		if b.T == BKomm || b.T == BMedi || b.T == BLabor {
+		if isService(b.T) {
 			n := 0
 			for _, h := range g.B {
 				if h.T == BHouse && h.Cover[b.T] {

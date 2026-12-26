@@ -1,6 +1,9 @@
 package game
 
-import "math"
+import (
+	"fmt"
+	"math"
+)
 
 // 2D-Hinweise über der 3D-Welt (Statussymbole, Inselnamen, Bau-Hinweis)
 func (g *Game) DrawWorldOverlay(c *Canvas) {
@@ -106,6 +109,30 @@ func (g *Game) DrawWorldOverlay(c *Canvas) {
 			c.TextA(FBig, int(x)-tw/2, int(y), I.Name, col, a)
 		}
 	}
+	// Werte der Nachbarschaft über den Gebäuden
+	if u.Screen == ScrGame && u.Overlay == 6 && u.Dist < 75 {
+		for _, b := range g.B {
+			v, txt := 0.0, ""
+			switch {
+			case b.T == BHouse:
+				v = b.Qual
+				txt = fmt.Sprintf("%+.0f", v)
+			case BTypes[b.T].Out >= 0:
+				v = math.Round((b.workMul() - 1) * 100)
+				txt = fmt.Sprintf("%+.0f %%", v)
+			default:
+				continue
+			}
+			cx, cy := b.Center()
+			x, y := u.Project(V3{cx, b.BaseY + 0.3, cy}, sw, sh)
+			if x < 0 || y < 50 || x > sw || y > sh {
+				continue
+			}
+			tw := TextW(FSmall, txt)
+			c.RoundRect(int(x)-tw/2-6, int(y)-10, tw+12, 20, 6, RGB{8, 12, 20}, 215)
+			c.TextC(FSmall, int(x), int(y)-8, txt, qualCol(v))
+		}
+	}
 	// Bau-Hinweis
 	if u.Screen == ScrGame && !u.OverUI && u.Tool >= 0 && u.Tool != ToolDemolish && u.Tool != BRoad {
 		bt := &BTypes[u.Tool]
@@ -115,6 +142,24 @@ func (g *Game) DrawWorldOverlay(c *Canvas) {
 			tw := TextW(FNormal, pc.Reason) + 24
 			c.RoundRect(mx, my, tw, 28, 8, RGB{60, 12, 20}, 225)
 			c.Text(FNormal, mx+12, my+5, pc.Reason, RGB{255, 215, 215})
+		} else if ls, cols := g.placeHint(u.Tool, u.HoverX-bt.W/2, u.HoverY-bt.H/2); len(ls) > 0 {
+			mx, my := u.MX+22, u.MY+18
+			tw := 0
+			for i, l := range ls {
+				f := FSmall
+				if i == 0 {
+					f = FNormal
+				}
+				tw = imax(tw, TextW(f, l))
+			}
+			c.RoundRect(mx, my, tw+24, 14+len(ls)*19, 8, RGB{8, 14, 24}, 228)
+			for i, l := range ls {
+				f := FSmall
+				if i == 0 {
+					f = FNormal
+				}
+				c.Text(f, mx+12, my+6+i*19, l, cols[i])
+			}
 		}
 	}
 }

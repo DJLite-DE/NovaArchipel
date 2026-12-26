@@ -16,7 +16,7 @@ var gameExe []byte
 
 const (
 	appName = "Nova Archipel"
-	version = "3.1"
+	version = "3.2"
 	regKey  = `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\NovaArchipel`
 )
 

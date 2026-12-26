@@ -1,23 +1,21 @@
-## Nova Archipel 3.1 🏝️
+## Nova Archipel 3.2 🏘️
 
-**Grafik**
-- 🧱 Echte Oberflächentexturen auf Fassaden, Dächern, Straßen, Blech, Gras, Fels und Sand
-- ⛰️ Berge, Steilküsten und hügeligere Inseln (neue Spiele)
-- 🏘️ Häuser mit eigenen Farbtönen und Räumen hinter den Fenstern
-- 🌳 Freie Flächen in der Stadt werden zu Plätzen, Gärten, Spielplätzen, Parkplätzen und Lagerhöfen
-- 🛣️ Ruhigere Straßen mit Gehwegen und Zebrastreifen statt greller Leuchtlinien
-- 🌑 Mond mit Wohnkuppeln, Röhrengängen, echten Kratern, Sternenhimmel und Erde
+**Nachbarschaft**
+- Gebäude wirken auf ihre Umgebung: Grünanlagen, Dienste und Theater heben die Wohnqualität, Fabriken und Minen senken sie. Jeder Punkt ändert die Steuern eines Hauses um 1 %.
+- Betriebe bekommen Bonus durch Zulieferer, Abnehmer, Lager und Labore in der Nähe. Lebensmittelbetriebe leiden neben Fabriken.
+- Vorschau beim Platzieren und neue Ansicht „Nachbarschaft“ (Taste O)
 
-**Bedienung**
-- 📜 Ereignisse als Karte am Rand – das Spiel läuft weiter
-- 🔔 Meldungen links mit Protokoll
-- 📦 Lagerübersicht mit Trend-Pfeilen und Mangel-Anzeige
-- 🎥 Kamera neigen: mittlere Maustaste ziehen
+**Vierte Bevölkerungsstufe: Visionäre**
+- Leben in begrünten Arkologie-Türmen und ziehen nur bei guter Wohnqualität ein
+- Neu: Sterneküche, Androidenwerk, Holo-Theater, Gourmet-Menüs und Haushaltsandroiden
 
-**Spiel**
-- 16 Ereignisse plus 4 Folgeereignisse, 4 neue Technologien
-- Wirtschaft knapper: Schiffe und große Städte kosten Unterhalt, Schulden bremsen die Produktion
+**Bedürfnisse zum Auswählen**
+- Grundbedürfnisse sind Pflicht, von den übrigen reicht eine Auswahl. Mehr erfüllen bringt einen Steuerbonus.
+- Waren lassen sich im Hausfenster je Bevölkerungsstufe abwählen
 
-Alte Spielstände funktionieren weiter und behalten ihre bisherige Karte.
+**Forschung**
+- 28 statt 16 Technologien in drei Zweigen, mit Forschungsbaum
+
+**Außerdem:** 2 neue Aufträge, 3 neue Erfolge, bessere Lesbarkeit bei Hinweisen. Spielstände aus 3.1 laufen weiter.
 
 **Download:** `NovaArchipel-Setup.exe` (Installer) oder `NovaArchipel.exe` (direkt startbar).

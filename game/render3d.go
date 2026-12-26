@@ -1680,7 +1680,7 @@ func (r *Renderer) drawOverlays(g *Game, ls sunSet, lvp Mat4) {
 			if bt.Radius > 0 {
 				cx, cy := float64(x)+float64(bt.W)/2, float64(y)+float64(bt.H)/2
 				r.flatDraw(GL_LINES, r.circle(w, cx, cy, float64(bt.Radius)), [4]float32{0.4, 1.2, 1.4, 0.9})
-				if u.Tool == BKomm || u.Tool == BMedi || u.Tool == BLabor {
+				if isService(u.Tool) {
 					var hs [][2]int
 					for _, h := range g.B {
 						if h.T == BHouse {
@@ -1692,6 +1692,21 @@ func (r *Renderer) drawOverlays(g *Game, ls sunSet, lvp Mat4) {
 					}
 					r.flatDraw(GL_TRIANGLES, r.tileQuads(w, hs, 0.08), [4]float32{0.3, 1.0, 1.3, 0.3})
 				}
+			}
+			if f := areaFx[u.Tool]; f.R > 0 && f.Home != 0 {
+				cx, cy := float64(x)+float64(bt.W)/2, float64(y)+float64(bt.H)/2
+				var hs [][2]int
+				for _, h := range g.B {
+					if hx, hy := h.Center(); h.T == BHouse && math.Hypot(hx-cx, hy-cy) <= f.R {
+						hs = append(hs, rectTiles(h.X, h.Y, 2, 2)...)
+					}
+				}
+				hc := [4]float32{0.3, 1.3, 0.5, 0.4}
+				if f.Home < 0 {
+					hc = [4]float32{1.4, 0.5, 0.15, 0.4}
+				}
+				r.flatDraw(GL_LINES, r.circle(w, cx, cy, f.R), hc)
+				r.flatDraw(GL_TRIANGLES, r.tileQuads(w, hs, 0.09), hc)
 			}
 			// Geister-Gebäude
 			s := 0.0
@@ -1870,11 +1885,13 @@ func (r *Renderer) makeThumbs() {
 		bt := &BTypes[t]
 		tiers := 1
 		if t == BHouse {
-			tiers = 3
+			tiers = NumTiers
 		}
 		for tier := 0; tier < tiers; tier++ {
 			hgt := 1.5
 			switch {
+			case t == BHouse && tier == 3:
+				hgt = 7.5
 			case t == BHouse && tier == 2:
 				hgt = 5
 			case t == BHouse && tier == 1:
@@ -1988,7 +2005,7 @@ func (r *Renderer) reflectionPass(g *Game, ls sunSet, lvp Mat4) {
 
 // ---------------------------------------------------------------- Überlagerungen (Taste O)
 
-var OverlayNames = []string{"Aus", "Einflussbereich", "Energie", "Versorgung der Wohnhäuser", "Brandschutz", "Straßenanbindung"}
+var OverlayNames = []string{"Aus", "Einflussbereich", "Energie", "Versorgung der Wohnhäuser", "Brandschutz", "Straßenanbindung", "Nachbarschaft"}
 
 func (r *Renderer) footQuad(out *[]float32, w *World, x0, z0, x1, z1 float64, lift float64) {
 	y := func(x, z float64) float32 { return float32(math.Max(w.HeightAt(x, z), 0) + lift) }
@@ -2085,12 +2102,33 @@ func (r *Renderer) drawGameOverlay(g *Game, u *UIState) {
 				bfoot(b, red)
 			}
 		}
+	case 6:
+		// grün = guter, rot = schlechter Standort
+		shade := func(v float64) [4]float32 {
+			v = clampf(math.Round(v*5)/5, -1, 1)
+			if v >= 0 {
+				return [4]float32{float32(0.9 - 0.75*v), 0.95, 0.25, 0.5}
+			}
+			return [4]float32{1, float32(0.95 + 0.8*v), 0.2, 0.55}
+		}
+		for _, b := range g.B {
+			if b.T == BHouse {
+				bfoot(b, shade(b.Qual/15))
+			} else if BTypes[b.T].Out >= 0 {
+				bfoot(b, shade((b.workMul()-1)*5))
+			}
+		}
 	}
 	gl("glEnable", GL_BLEND)
 	gl("glBlendFunc", GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 	gl("glDepthMask", 0)
 	r.pFlat.Use()
 	glUniformMat(r.pFlat.L("uVP"), &u.VP)
+	if u.Overlay != 1 && u.Overlay != 4 {
+		// Markierungen durch die Gebäude hindurch zeigen
+		gl("glDisable", GL_DEPTH_TEST)
+		defer gl("glEnable", GL_DEPTH_TEST)
+	}
 	for col, pts := range groups {
 		r.flatDraw(GL_TRIANGLES, pts, col)
 	}

@@ -18,6 +18,8 @@ const (
 	GChips
 	GHolo
 	GHelium3
+	GGourmet
+	GAndroid
 	NumGoods
 )
 
@@ -43,6 +45,8 @@ var Goods = [NumGoods]GoodInfo{
 	{"Mikrochips", hex(0x46f0a0), 140},
 	{"Holo-Pads", hex(0x5aa8ff), 260},
 	{"Helium-3", hex(0xe8f4ff), 320},
+	{"Gourmet-Menüs", hex(0xff9a6a), 150},
+	{"Haushaltsandroiden", hex(0xd8e4f0), 420},
 }
 
 // Baumaterialien: Index in Materialkosten
@@ -54,6 +58,7 @@ const (
 	TArbeiter = iota
 	TTechniker
 	TIngenieure
+	TVisionaere
 	NumTiers
 )
 
@@ -69,8 +74,11 @@ type TierInfo struct {
 	Tax          float64 // Credits pro Einwohner und Minute
 	Col          RGB
 	Needs        []Need
-	UpCost       [3]int // Materialkosten für Aufstieg in diese Stufe
-	UnlockPop    int    // benötigte Einwohner der vorigen Stufe
+	UpCost       [3]int  // Materialkosten für Aufstieg in diese Stufe
+	UnlockPop    int     // benötigte Einwohner der vorigen Stufe
+	Basic        int     // die ersten n Bedürfnisse sind Pflicht
+	Want         int     // so viele der übrigen müssen erfüllt sein
+	MinQual      float64 // nötige Wohnqualität für den Einzug
 }
 
 var Tiers [NumTiers]TierInfo
@@ -108,6 +116,9 @@ const (
 	BFeuer
 	BRaumhafen
 	BHe3
+	BGourmet
+	BRobot
+	BTheater
 	NumBTypes
 )
 
@@ -121,7 +132,7 @@ const (
 	NumCats
 )
 
-var CatNames = [NumCats]string{"Infrastruktur", "Wohnen & Öffentlich", "Arbeiter-Produktion", "Techniker-Produktion", "Ingenieurs-Produktion", "Energie"}
+var CatNames = [NumCats]string{"Infrastruktur", "Wohnen & Öffentlich", "Arbeiter-Produktion", "Techniker-Produktion", "Hochtechnologie-Produktion", "Energie"}
 
 const (
 	DepNone = iota
@@ -191,18 +202,25 @@ func init() {
 	B(BFeuer, BType{Name: "Feuerwache", Cat: CatPublic, W: 2, H: 2, Cost: 1400, Mat: [3]int{10, 0, 0}, Upkeep: 30, Energy: -2, Out: -1, Tier: TArbeiter, Unlock: 100, Radius: 14, Desc: "Löschdrohnen bekämpfen Brände im Umkreis und senken die Brandgefahr.", Col: hex(0xff5a3a)})
 	B(BRaumhafen, BType{Name: "Raumhafen", Cat: CatInfra, W: 4, H: 4, Cost: 30000, Mat: [3]int{40, 30, 15}, Upkeep: 250, Energy: -20, Out: -1, Tier: TIngenieure, Unlock: 60, Desc: "Startrampe zum Mond. Schaltet die Mondbasis frei und versorgt sie per Rakete.", Col: hex(0xe8f4ff)})
 	B(BHe3, BType{Name: "Helium-3-Extraktor", Cat: CatT3, W: 2, H: 2, Cost: 4000, Mat: [3]int{10, 10, 4}, Upkeep: 60, Energy: -6, In: none, Out: GHelium3, Cycle: 40, Deposit: DepHe3, Tier: TIngenieure, Unlock: 1, Desc: "Nur auf dem Mond: fördert Helium-3 aus dem Regolith. Treibt Fusionsreaktoren auf der Erde an.", Col: hex(0xe8f4ff)})
+	B(BGourmet, BType{Name: "Sterneküche", Cat: CatT3, W: 2, H: 2, Cost: 5000, Mat: [3]int{12, 8, 4}, Upkeep: 95, Energy: -6, In: []int{GNahrung, GKaffee}, Out: GGourmet, Cycle: 40, Tier: TIngenieure, Unlock: 150, Desc: "Verwandelt Rationen und frische Kaffeebohnen in Gourmet-Menüs für die Visionäre. Häuser in der Nähe mögen den Duft.", Col: hex(0xff9a6a)})
+	B(BRobot, BType{Name: "Androidenwerk", Cat: CatT3, W: 3, H: 2, Cost: 9000, Mat: [3]int{16, 14, 8}, Upkeep: 170, Energy: -20, In: []int{GChips, GStahl}, Out: GAndroid, Cycle: 75, Tier: TIngenieure, Unlock: 200, Desc: "Baut Haushaltsandroiden aus Mikrochips und Stahl.", Col: hex(0xd8e4f0)})
+	B(BTheater, BType{Name: "Holo-Theater", Cat: CatPublic, W: 3, H: 3, Cost: 9000, Mat: [3]int{20, 12, 8}, Upkeep: 180, Energy: -10, Out: -1, Radius: 16, Tier: TIngenieure, Unlock: 150, Desc: "Lichtshows unter der Kuppel. Dienstleistung für Visionäre und ein Gewinn für jedes Viertel.", Col: hex(0xff70d0)})
 	// Siliziummine wird bereits mit 100 Technikern freigeschaltet, damit Chips vor den Ingenieuren möglich sind
 	BTypes[BSilMine].Tier = TTechniker
 	BTypes[BSilMine].Unlock = 100
 
 	Tiers[TArbeiter] = TierInfo{Name: "Arbeiter", Plural: "Arbeiter", MaxRes: 10, Tax: 1.4, Col: hex(0xc8d8ee),
-		Needs: []Need{{GNahrung, 0, 1.0 / 150}, {GWasser, 0, 1.0 / 200}, {-1, BKomm, 0}}}
+		Needs: []Need{{GNahrung, 0, 1.0 / 150}, {GWasser, 0, 1.0 / 200}, {-1, BKomm, 0}}, Basic: 3}
 	Tiers[TTechniker] = TierInfo{Name: "Techniker", Plural: "Techniker", MaxRes: 20, Tax: 3.0, Col: hex(0xeab46a),
 		Needs:  []Need{{GNahrung, 0, 1.0 / 120}, {GWasser, 0, 1.0 / 160}, {GSynthkaffee, 0, 1.0 / 150}, {GTextil, 0, 1.0 / 200}, {-1, BKomm, 0}, {-1, BMedi, 0}},
-		UpCost: [3]int{3, 0, 0}, UnlockPop: 60}
+		UpCost: [3]int{3, 0, 0}, UnlockPop: 60, Basic: 2, Want: 3}
 	Tiers[TIngenieure] = TierInfo{Name: "Ingenieur", Plural: "Ingenieure", MaxRes: 30, Tax: 5.5, Col: hex(0xc49ae8),
 		Needs:  []Need{{GNahrung, 0, 1.0 / 100}, {GSynthkaffee, 0, 1.0 / 120}, {GTextil, 0, 1.0 / 160}, {GHolo, 0, 1.0 / 250}, {-1, BKomm, 0}, {-1, BMedi, 0}, {-1, BLabor, 0}},
-		UpCost: [3]int{2, 3, 0}, UnlockPop: 120}
+		UpCost: [3]int{2, 3, 0}, UnlockPop: 120, Basic: 1, Want: 5}
+	Tiers[TVisionaere] = TierInfo{Name: "Visionär", Plural: "Visionäre", MaxRes: 40, Tax: 7.5, Col: hex(0xff9ad8),
+		Needs: []Need{{GNahrung, 0, 1.0 / 90}, {GWasser, 0, 1.0 / 120}, {GSynthkaffee, 0, 1.0 / 120}, {GTextil, 0, 1.0 / 150}, {GHolo, 0, 1.0 / 220},
+			{GGourmet, 0, 1.0 / 200}, {GAndroid, 0, 1.0 / 400}, {-1, BKomm, 0}, {-1, BMedi, 0}, {-1, BLabor, 0}, {-1, BTheater, 0}},
+		UpCost: [3]int{4, 4, 3}, UnlockPop: 200, Basic: 2, Want: 7, MinQual: 5}
 }
 
 // Gebäude freigeschaltet?

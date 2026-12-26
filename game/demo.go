@@ -425,3 +425,68 @@ func (g *Game) connectRoad(b *Building) {
 		}
 	}
 }
+
+// Für Tests und Vorschaubilder: Stadt mit Visionären
+func (g *Game) DemoVisionaries(minutes float64) {
+	w := g.W
+	I := g.Islands[0]
+	cx, cy := g.CityCenter()
+	for _, t := range []int{BTheater, BGourmet, BRobot} {
+		bt := &BTypes[t]
+		var best *Building
+		bd := 1e9
+		// Platz schaffen: Grünanlagen und Windräder weichen
+		for y := int(cy) - 25; y < int(cy)+25; y++ {
+			for x := int(cx) - 25; x < int(cx)+25; x++ {
+				if !g.okFoot(x, y, bt.W, bt.H) || len(g.adjComps(&Building{T: t, X: x, Y: y})) == 0 {
+					continue
+				}
+				if d := math.Hypot(float64(x)-cx, float64(y)-cy); d < bd {
+					bd, best = d, &Building{X: x, Y: y}
+				}
+			}
+		}
+		if best != nil {
+			g.demoPlace(t, best.X, best.Y)
+		}
+	}
+	// Grünanlagen neben Häusern
+	for _, h := range append([]*Building(nil), g.B...) {
+		if h.T != BHouse {
+			continue
+		}
+		for _, d := range [][2]int{{-1, 0}, {2, 0}, {0, -1}, {0, 2}} {
+			if x, y := h.X+d[0], h.Y+d[1]; w.In(x, y) && g.okFoot(x, y, 1, 1) {
+				g.demoPlace(BPark, x, y)
+			}
+		}
+	}
+	g.MaxPop[TIngenieure] = 200
+	for t := 0.0; t < minutes*60; t += 0.5 {
+		for _, gd := range []int{GBaustoffe, GStahl, GChips, GNahrung, GWasser, GSynthkaffee, GTextil, GHolo, GGourmet, GAndroid} {
+			if I.Stock[gd] < 60 {
+				I.Stock[gd]++
+			}
+		}
+		g.step(0.5)
+	}
+	for _, b := range g.B {
+		b.Constr = 0
+	}
+	g.Event0, g.Events, g.Notifs = nil, nil, nil
+}
+
+// Für Vorschaubilder: freier Bauplatz in der Nähe eines Gebäudes
+func (g *Game) FreeSpotForShots(t int, h *Building) (float64, float64, bool) {
+	bt := &BTypes[t]
+	for r := 2; r < 14; r++ {
+		for y := h.Y - r; y <= h.Y+r; y++ {
+			for x := h.X - r; x <= h.X+r; x++ {
+				if g.CanPlace(t, x, y).OK {
+					return float64(x+bt.W/2) + 0.5, float64(y+bt.H/2) + 0.5, true
+				}
+			}
+		}
+	}
+	return 0, 0, false
+}

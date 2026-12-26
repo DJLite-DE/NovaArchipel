@@ -153,7 +153,7 @@ func (g *Game) updateRockets(dt float64) {
 	M := mIsl[mk.Isl]
 	up, down := 0, 0
 	capa := 120
-	for _, gd := range []int{GNahrung, GWasser, GBaustoffe, GStahl, GSynthkaffee, GTextil, GChips, GHolo} {
+	for _, gd := range []int{GNahrung, GWasser, GBaustoffe, GStahl, GSynthkaffee, GTextil, GChips, GHolo, GGourmet, GAndroid} {
 		// Ware von der Erdinsel mit dem größten Vorrat
 		var src *Island
 		for _, I := range eIsl {

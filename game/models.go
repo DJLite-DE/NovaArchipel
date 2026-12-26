@@ -81,9 +81,20 @@ func BuildModel(t, v, tier int) *MB {
 	case BFeuer:
 		feuerwacheModel(b)
 		return b
+	case BGourmet:
+		gourmetModel(b, acc)
+		return b
+	case BRobot:
+		robotModel(b, acc)
+		return b
+	case BTheater:
+		theaterModel(b)
+		return b
 	case BHouse:
 		plinth(b, W, H)
 		switch tier {
+		case 3:
+			arkologie(b, v)
 		case 0:
 			// moderne Villa: versetzte Kuben
 			h1 := 0.55 + float64(v%2)*0.1
@@ -1141,6 +1152,8 @@ func kenneyBuilding(b *MB, t, v, tier int) bool {
 		case 1:
 			key = []string{"com_f", "com_g", "com_i", "com_l"}[v%4]
 			maxH = 2.8
+		case 3:
+			return false // eigene Arkologie
 		default:
 			key = []string{"sky_a", "sky_b", "sky_c", "sky_e"}[v%4]
 			maxH = 5.2

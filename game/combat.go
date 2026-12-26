@@ -81,6 +81,9 @@ func (g *Game) sfxAt(id int, x, y float64) {
 // Treffer auf ein Schiff
 func (g *Game) hitShip(t *Ship, dmg float64, by int) {
 	t.ensureHP()
+	if t.War && shipFac(t) == 0 && g.HasTech(TechRumpf) {
+		dmg *= 0.7
+	}
 	t.HP -= dmg
 	if t.HP > 0 || t.Dead {
 		return
@@ -588,7 +591,7 @@ func (g *Game) updateDisasters(dt float64) {
 	if !Opt.Disasters {
 		return
 	}
-	pop := g.Pop[0] + g.Pop[1] + g.Pop[2]
+	pop := g.totalPop()
 	if pop < 150 || g.OnMoon() || g.Mode == ModeTutorial {
 		return
 	}
@@ -626,6 +629,9 @@ func (g *Game) updateDisasters(dt float64) {
 		if len(cand) > 0 {
 			I := cand[g.rng.Intn(len(cand))]
 			I.Blackout = 40
+			if g.HasTech(TechSpeicher) {
+				I.Blackout = 15
+			}
 			g.Notify(T("Stromausfall auf ")+T(I.Name)+T(" durch den Sturm! Mehr Energiereserven helfen."), hex(0xffc24a))
 			PlaySfx(SfxThunder)
 		}

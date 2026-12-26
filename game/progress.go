@@ -15,6 +15,8 @@ type Tech struct {
 	Desc string
 	Cost int
 	Req  int // vorausgesetzte Technologie (-1 keine)
+	Br   int // Zweig
+	X, Y int // Platz im Baum
 }
 
 const (
@@ -34,29 +36,76 @@ const (
 	TechKreislauf
 	TechNetz
 	TechTourismus
+	TechLogistik
+	TechBergbau
+	TechAgrar
+	TechPreise
+	TechGarten
+	TechDienste
+	TechBildung
+	TechFest
+	TechFilter
+	TechSpeicher
+	TechRumpf
+	TechWind
 	NumTechs
 )
 
 var Techs = [NumTechs]Tech{
-	{"Effiziente Fertigung", "+10 % Produktion in allen Betrieben", 20, -1},
-	{"Kompaktlager", "+25 Lagerkapazität je Kontor und Lagerhaus", 25, -1},
-	{"Steuerreform", "+10 % Steuereinnahmen", 35, -1},
-	{"Leichtbau-Frachter", "Schiffe fahren 25 % schneller", 40, TechLager},
-	{"Sozialprogramme", "-10 % Unterhaltskosten", 45, TechSteuern},
-	{"Fusionsoptimierung", "+15 % Energie aus allen Kraftwerken", 55, TechFertigung},
-	{"Brandschutz-Drohnen", "Brandgefahr halbiert", 50, TechSozial},
-	{"Laserabwehr II", "+40 % Schaden für Korvetten und Abwehrtürme", 70, TechEnergie},
-	{"Raketentechnik", "Raketen zum Mond starten alle 60 s statt 90 s", 80, TechFrachter},
-	{"Vollautomation", "weitere +15 % Produktion", 110, TechEnergie},
-	{"Interstellarer Handel", "+50 % Einnahmen aus Handelsabkommen", 90, TechSteuern},
-	{"Metropolenplanung", "+15 % Steuern und Bürger steigen schneller auf", 150, TechAutomation},
-	{"Modulbauweise", "Gebäude sind 40 % schneller fertig", 30, -1},
-	{"Ressourcenkreislauf", "Bewohner verbrauchen 15 % weniger Waren", 65, TechSozial},
-	{"Forschungsnetzwerk", "+30 % Forschungspunkte", 45, TechModulbau},
-	{"Archipel-Tourismus", "+45 Credits/min je Kolonie", 85, TechNetz},
+	{"Effiziente Fertigung", "+10 % Produktion in allen Betrieben", 20, -1, 0, 0, 0},
+	{"Kompaktlager", "+25 Lagerkapazität je Kontor und Lagerhaus", 25, -1, 0, 0, 1},
+	{"Steuerreform", "+10 % Steuereinnahmen", 35, -1, 1, 0, 0},
+	{"Leichtbau-Frachter", "Schiffe fahren 25 % schneller", 40, TechLager, 0, 1, 1},
+	{"Sozialprogramme", "-10 % Unterhaltskosten", 45, TechSteuern, 1, 1, 0},
+	{"Fusionsoptimierung", "+15 % Energie aus allen Kraftwerken", 55, TechFertigung, 2, 1, 0},
+	{"Brandschutz-Drohnen", "Brandgefahr halbiert", 50, TechSozial, 2, 0, 1},
+	{"Laserabwehr II", "+40 % Schaden für Korvetten und Abwehrtürme", 70, TechEnergie, 2, 2, 1},
+	{"Raketentechnik", "Raketen zum Mond starten alle 60 s statt 90 s", 80, TechFrachter, 2, 2, 2},
+	{"Vollautomation", "weitere +15 % Produktion", 110, TechEnergie, 0, 3, 0},
+	{"Interstellarer Handel", "+50 % Einnahmen aus Handelsabkommen", 90, TechSteuern, 0, 3, 1},
+	{"Metropolenplanung", "+15 % Steuern und Bürger steigen schneller auf", 150, TechAutomation, 1, 3, 0},
+	{"Modulbauweise", "Gebäude sind 40 % schneller fertig", 30, -1, 0, 0, 2},
+	{"Ressourcenkreislauf", "Bewohner verbrauchen 15 % weniger Waren", 65, TechSozial, 1, 2, 0},
+	{"Forschungsnetzwerk", "+30 % Forschungspunkte", 45, TechModulbau, 1, 1, 2},
+	{"Archipel-Tourismus", "+45 Credits/min je Kolonie", 85, TechNetz, 1, 3, 2},
+	{"Kurze Wege", "Vorteile guter Standorte wirken 50 % stärker", 60, TechModulbau, 0, 1, 2},
+	{"Tiefenbohrung", "Minen und Schrottsammler fördern 20 % mehr", 70, TechAgrar, 0, 2, 0},
+	{"Präzisionsanbau", "Algenfarmen und Plantagen liefern 20 % mehr", 40, TechFertigung, 0, 1, 0},
+	{"Handelsbörse", "Die Orion-Gilde zahlt 15 % mehr für deine Waren", 75, TechFrachter, 0, 2, 1},
+	{"Vertikale Gärten", "Grünanlagen bringen doppelte Wohnqualität", 40, -1, 1, 0, 1},
+	{"Bürgernetz", "Dienstgebäude erreichen 20 % mehr Umkreis", 60, TechGarten, 1, 1, 1},
+	{"Bildungsoffensive", "Labore liefern 50 % mehr Forschungspunkte", 80, TechNetz, 1, 2, 2},
+	{"Festkultur", "Zusätzlich erfüllte Bedürfnisse bringen doppelten Steuerbonus", 95, TechDienste, 1, 2, 1},
+	{"Abgasfilter", "Fabriken stören ihre Umgebung nur noch halb so stark", 90, TechEnergie, 2, 2, 0},
+	{"Netzspeicher", "Stromausfälle dauern nur noch 15 statt 40 Sekunden", 45, TechWind, 2, 1, 1},
+	{"Verbundpanzerung", "Korvetten nehmen 30 % weniger Schaden", 100, TechLaser, 2, 3, 1},
+	{"Leichtlaufrotoren", "Windturbinen liefern 50 % mehr Energie", 30, -1, 2, 0, 0},
 }
 
 func (g *Game) HasTech(t int) bool { return t >= 0 && t < NumTechs && g.Tech[t] }
+
+// Bonus je Gebäudeart durch Forschung
+func (g *Game) typeMul(t int) float64 {
+	switch t {
+	case BErz, BSilMine, BHe3, BSchrott:
+		if g.HasTech(TechBergbau) {
+			return 1.2
+		}
+	case BAlgen, BKaffeePl, BFaserPl:
+		if g.HasTech(TechAgrar) {
+			return 1.2
+		}
+	}
+	return 1
+}
+
+// Anteil des Grundpreises beim Verkauf an die Gilde
+func (g *Game) sellMul() float64 {
+	if g.HasTech(TechPreise) {
+		return 0.805
+	}
+	return 0.7
+}
 
 func (g *Game) prodMul() float64 {
 	m := 1.0
@@ -77,10 +126,13 @@ func (g *Game) prodMul() float64 {
 
 // Forschungspunkte pro Minute
 func (g *Game) researchRate() float64 {
-	r := 0.4 + float64(g.Pop[1])/120 + float64(g.Pop[2])/50
+	r := 0.4 + float64(g.Pop[1])/120 + float64(g.Pop[2])/50 + float64(g.Pop[3])/35
 	for _, b := range g.allBuildingsAllRegions() {
 		if b.Own == 0 && b.T == BLabor && b.Constr == 0 && b.Status == StOK {
 			r += 2
+			if g.HasTech(TechBildung) {
+				r++
+			}
 		}
 	}
 	if g.HasTech(TechNetz) {
@@ -123,14 +175,61 @@ func (g *Game) drawResearch(c *Canvas) {
 		u.ShowResearch = false
 		In.KeyHit[KEsc] = false
 	}
-	cols := 4
-	cw := (pw - 48 - (cols-1)*12) / cols
-	rows := (NumTechs + cols - 1) / cols
-	chh := (ph-86-16)/rows - 12
+	// Zweige als Reiter
+	tx := px + 24
+	for i, n := range TechBranches {
+		done, all := 0, 0
+		for t := range Techs {
+			if Techs[t].Br == i {
+				all++
+				if g.Tech[t] {
+					done++
+				}
+			}
+		}
+		lab := T(n) + Tf("  %d/%d", done, all)
+		tw := TextW(FNormal, lab) + 36
+		if u.button(c, tx, py+76, tw, 32, lab, true) {
+			u.TechTab = i
+		}
+		if u.TechTab == i {
+			c.FillRect(tx+8, py+109, tw-16, 3, cAccent, 255)
+		}
+		tx += tw + 10
+	}
+	const cols, rows = 4, 3
+	gapX, gapY := 34, 14
+	cw := (pw - 48 - (cols-1)*gapX) / cols
+	chh := (ph-126-20)/rows - gapY
+	at := func(t int) (int, int) {
+		return px + 24 + Techs[t].X*(cw+gapX), py + 126 + Techs[t].Y*(chh+gapY)
+	}
+	// Verbindungslinien
+	for t := range Techs {
+		tc := &Techs[t]
+		if tc.Br != u.TechTab || tc.Req < 0 || Techs[tc.Req].Br != tc.Br {
+			continue
+		}
+		x0, y0 := at(tc.Req)
+		x1, y1 := at(t)
+		col := RGB{60, 76, 100}
+		if g.Tech[tc.Req] {
+			col = cAccent
+		}
+		x0 += cw
+		y0 += chh / 2
+		y1 += chh / 2
+		mx := x1 - gapX/2
+		c.FillRect(x0, y0-1, mx-x0+1, 3, col, 220)
+		c.FillRect(mx, imin(y0, y1)-1, 3, imax(y0, y1)-imin(y0, y1)+3, col, 220)
+		c.FillRect(mx, y1-1, x1-mx, 3, col, 220)
+	}
 	for t := 0; t < NumTechs; t++ {
 		tc := &Techs[t]
-		x := px + 24 + (t%cols)*(cw+12)
-		y := py + 86 + (t/cols)*(chh+12)
+		if tc.Br != u.TechTab {
+			continue
+		}
+		x, y := at(t)
 		done := g.Tech[t]
 		avail := tc.Req < 0 || g.Tech[tc.Req]
 		bg := RGB{14, 22, 36}
@@ -139,27 +238,29 @@ func (g *Game) drawResearch(c *Canvas) {
 		} else if !avail {
 			bg = RGB{18, 20, 26}
 		}
-		c.RoundRect(x, y, cw, chh, 10, bg, 230)
+		c.RoundRect(x, y, cw, chh, 10, bg, 245)
 		col := cText
 		if !avail && !done {
 			col = RGB{110, 120, 135}
 		}
-		c.Text(FBold, x+14, y+12, tc.Name, col)
-		for i, l := range WrapText(FSmall, tc.Desc, cw-28) {
-			c.Text(FSmall, x+14, y+40+i*18, l, cDim)
+		c.Text(FBold, x+14, y+10, tc.Name, col)
+		for i, l := range WrapText(FSmall, tc.Desc, cw-26) {
+			c.Text(FSmall, x+14, y+36+i*17, l, cDim)
 		}
 		switch {
 		case done:
-			c.Text(FBold, x+14, y+chh-36, "Erforscht", cGreen)
+			c.Text(FBold, x+14, y+chh-32, "Erforscht", cGreen)
 		case !avail:
-			c.Text(FSmall, x+14, y+chh-32, T("Benötigt: ")+T(Techs[tc.Req].Name), RGB{150, 120, 110})
+			c.Text(FSmall, x+14, y+chh-28, T("Benötigt: ")+T(Techs[tc.Req].Name), RGB{190, 150, 120})
 		default:
-			if u.button(c, x+14, y+chh-44, cw-28, 32, Tf("Erforschen (%d FP)", tc.Cost), g.RP >= float64(tc.Cost)) {
+			if u.button(c, x+14, y+chh-42, cw-28, 32, Tf("Erforschen (%d FP)", tc.Cost), g.RP >= float64(tc.Cost)) {
 				g.Research(t)
 			}
 		}
 	}
 }
+
+var TechBranches = []string{"Wirtschaft", "Gesellschaft", "Technik & Verteidigung"}
 
 // ================================================================ Ereignisse mit Entscheidungen
 
@@ -566,6 +667,16 @@ var Achievements = []Achievement{
 	}},
 	{"fire", "Feuerwehr-Held", "Lösche 5 Brände", func(g *Game) bool { return g.Stats.Fires >= 5 }},
 	{"research", "Forscherdrang", "Erforsche 6 Technologien", func(g *Game) bool { return g.techCount() >= 6 }},
+	{"nachbar", "Schöner wohnen", "Ein Haus mit +20 Wohnqualität", func(g *Game) bool {
+		for _, b := range g.B {
+			if b.T == BHouse && b.Qual >= 20 {
+				return true
+			}
+		}
+		return false
+	}},
+	{"vision", "Visionen", "Die ersten Visionäre ziehen ein", func(g *Game) bool { return g.MaxPop[TVisionaere] > 0 }},
+	{"vision500", "Arkologie", "500 Visionäre", func(g *Game) bool { return g.MaxPop[TVisionaere] >= 500 }},
 	{"allresearch", "Zukunft gemeistert", "Erforsche alle Technologien", func(g *Game) bool { return g.techCount() >= NumTechs }},
 	{"tutorial", "Musterschüler", "Schließe das Tutorial ab", func(g *Game) bool { return g.tut != nil && g.tut.Step >= len(tutSteps)-1 }},
 	{"campaign", "Held des Archipels", "Beende die Kampagne", func(g *Game) bool { return g.Mode == ModeCampaign && g.Won }},
@@ -577,7 +688,11 @@ type GameStats struct {
 }
 
 func (g *Game) totalPop() int {
-	return g.Pop[0] + g.Pop[1] + g.Pop[2]
+	n := 0
+	for _, p := range g.Pop {
+		n += p
+	}
+	return n
 }
 
 func (g *Game) techCount() int {

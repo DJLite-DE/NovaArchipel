@@ -39,6 +39,8 @@ type Building struct {
 	Aim      float64 `json:",omitempty"`
 	ShipWar  bool    `json:",omitempty"`
 	Cool     float64 `json:"-"`
+	Qual     float64 `json:"-"` // Wohnqualität (Häuser)
+	Work     float64 `json:"-"` // Standortfaktor (Betriebe)
 }
 
 const (
@@ -151,7 +153,8 @@ type Game struct {
 	EvT        float64
 	Event0     *GameEvent `json:"-"`
 	Event0T    float64
-	NextEv     string // vorgemerktes Folgeereignis
+	NoServe    [NumTiers][NumGoods]bool // Waren, die eine Stufe nicht bekommen soll
+	NextEv     string                   // vorgemerktes Folgeereignis
 	NextEvT    float64
 	evSeen     []int
 	Log        []LogEntry
@@ -702,14 +705,15 @@ func (g *Game) Recompute() {
 		h.Cover = [NumBTypes]bool{}
 		hx, hy := h.Center()
 		for _, s := range g.B {
-			if (s.T == BKomm || s.T == BMedi || s.T == BLabor) && s.Isl == h.Isl && s.Conn && !s.Paused {
+			if isService(s.T) && s.Isl == h.Isl && s.Conn && !s.Paused {
 				sx, sy := s.Center()
-				if math.Hypot(hx-sx, hy-sy) <= float64(BTypes[s.T].Radius) {
+				if math.Hypot(hx-sx, hy-sy) <= g.serviceR(s.T) {
 					h.Cover[s.T] = true
 				}
 			}
 		}
 	}
+	g.updateNeighbors()
 	g.dirty = false
 }
 
@@ -835,8 +839,8 @@ func (g *Game) step(dt float64) {
 	g.Pop, g.Balance = pop, bal
 	if g.Mode != ModeTutorial {
 		// Verwaltung großer Städte kostet mehr
-		if t := pop[0] + pop[1] + pop[2]; t > 200 {
-			g.Fin.Admin = float64(t-200) * 0.55 * g.dm(0.6, 1, 1.3)
+		if t := pop[0] + pop[1] + pop[2] + pop[3]; t > 200 {
+			g.Fin.Admin = float64(t-200) * 0.9 * g.dm(0.6, 1, 1.3)
 		}
 		if g.HasTech(TechTourismus) {
 			for _, b := range g.allBuildingsAllRegions() {
@@ -926,6 +930,9 @@ func (g *Game) stepRegion(dt float64) {
 				e := float64(bt.Energy)
 				if b.T == BWind {
 					e *= 1 + 0.5*g.Storm
+					if g.HasTech(TechWind) {
+						e *= 1.5
+					}
 				}
 				if g.HasTech(TechEnergie) {
 					e *= 1.15
@@ -1035,7 +1042,7 @@ func (g *Game) stepRegion(dt float64) {
 			} else {
 				b.Status = StOK
 			}
-			b.Prog += dt / bt.Cycle * f * g.prodMul()
+			b.Prog += dt / bt.Cycle * f * g.prodMul() * b.workMul() * g.typeMul(b.T)
 			working = f > 0.01
 			if b.Prog >= 1 {
 				b.Prog = 0
@@ -1060,7 +1067,7 @@ func (g *Game) stepRegion(dt float64) {
 			continue
 		}
 		for _, nd := range Tiers[b.Tier].Needs {
-			if nd.Good >= 0 {
+			if nd.Good >= 0 && g.serves(b.Tier, nd.Good) {
 				demand[b.Isl][nd.Good] += b.Res * nd.Rate * dt / 60 * g.needMul()
 			}
 		}
@@ -1105,24 +1112,23 @@ func (g *Game) stepRegion(dt float64) {
 		if len(b.Fulfil) != len(tier.Needs) {
 			b.Fulfil = make([]float64, len(tier.Needs))
 		}
-		sum := 0.0
-		allMet := true
 		for k, nd := range tier.Needs {
 			f := 0.0
 			if b.Conn {
 				if nd.Good >= 0 {
-					f = I.Sat[nd.Good]
+					if g.serves(b.Tier, nd.Good) {
+						f = I.Sat[nd.Good]
+					}
 				} else if b.Cover[nd.Service] {
 					f = 1
 				}
 			}
 			b.Fulfil[k] = f
-			sum += f
-			if f < 0.9 {
-				allMet = false
-			}
 		}
-		avg := sum / float64(len(tier.Needs))
+		avg, _, allMet := houseScore(tier, b.Fulfil)
+		if b.Tier+1 < NumTiers && !qualOK(&Tiers[b.Tier+1], b.Qual) {
+			allMet = false
+		}
 		tgt := float64(tier.MaxRes) * (0.3 + 0.7*avg)
 		if !b.Conn {
 			tgt = 1
@@ -1133,7 +1139,7 @@ func (g *Game) stepRegion(dt float64) {
 		} else {
 			b.Res = math.Max(tgt, b.Res-rate*0.5)
 		}
-		income += b.Res * tier.Tax * (0.5 + 0.5*avg) * g.taxMul()
+		income += g.houseTax(b)
 		// Aufstieg
 		if allMet && b.Tier+1 < NumTiers && !b.Lock && b.Res >= float64(tier.MaxRes)-0.5 {
 			next := &Tiers[b.Tier+1]
@@ -1600,7 +1606,17 @@ var Quests = []QuestDef{
 	}, 2500},
 	{"Hochtechnologie", "Erreiche 120 Techniker – die Ingenieure warten.", func(g *Game) (int, int) { return g.MaxPop[TTechniker], 120 }, 5000},
 	{"Ingenieurskunst", "Erreiche 60 Ingenieure.", func(g *Game) (int, int) { return g.MaxPop[TIngenieure], 60 }, 7000},
-	{"Metropole der Zukunft", "Erreiche 300 Ingenieure und mache Nova Archipel zur Metropole.", func(g *Game) (int, int) { return g.Pop[TIngenieure], 300 }, 25000},
+	{"Metropole der Zukunft", "Erreiche 300 Ingenieure und mache Nova Archipel zur Metropole.", func(g *Game) (int, int) { return g.MaxPop[TIngenieure], 300 }, 25000},
+	{"Gute Nachbarschaft", "Bringe 12 Häuser auf mindestens +10 Wohnqualität – mit Grünanlagen und Abstand zu Fabriken.", func(g *Game) (int, int) {
+		n := 0
+		for _, b := range g.B {
+			if b.T == BHouse && b.Qual >= 10 {
+				n++
+			}
+		}
+		return n, 12
+	}, 8000},
+	{"Stadt der Visionäre", "Erreiche 120 Visionäre. Sie ziehen nur in Häuser mit guter Wohnqualität.", func(g *Game) (int, int) { return g.MaxPop[TVisionaere], 120 }, 40000},
 }
 
 func (g *Game) checkQuests() {

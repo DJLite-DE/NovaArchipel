@@ -190,7 +190,7 @@ func (f *FX) update(g *Game, dt float64, u *UIState) {
 	// Gleiter-Taxis
 	want := 0
 	if Opt.Traffic {
-		pop := g.Pop[0] + g.Pop[1]*2 + g.Pop[2]*4
+		pop := g.Pop[0] + g.Pop[1]*2 + g.Pop[2]*4 + g.Pop[3]*4
 		want = imin(70, pop/45)
 	}
 	for len(f.cars) < want {
@@ -217,7 +217,7 @@ func (f *FX) update(g *Game, dt float64, u *UIState) {
 func (f *FX) newCar(g *Game) hovercar {
 	var hs []*Building
 	for _, b := range g.B {
-		if b.T == BHouse || b.T == BKontor || b.T == BKomm || b.T == BMedi || b.T == BLabor {
+		if b.T == BHouse || b.T == BKontor || b.T == BKomm || b.T == BMedi || b.T == BLabor || b.T == BTheater {
 			hs = append(hs, b)
 		}
 	}
@@ -400,7 +400,7 @@ func (l *Life) update(g *Game, u *UIState, dt float64) {
 			}
 		}
 	}
-	pop := g.Pop[0] + g.Pop[1] + g.Pop[2]
+	pop := g.totalPop()
 	want := imin(600, pop/3)
 	if len(l.roads) < 4 {
 		want = 0

@@ -25,7 +25,7 @@ func (r *Renderer) cityLots(w *World) []uint8 {
 		switch {
 		case b.T == BHouse && b.Tier < 2:
 			k = 1
-		case b.T == BHouse || b.T == BKomm || b.T == BMedi || b.T == BLabor:
+		case b.T == BHouse || b.T == BKomm || b.T == BMedi || b.T == BLabor || b.T == BTheater:
 			k = 3
 		case BTypes[b.T].Out >= 0 && b.T != BAlgen && b.T != BKaffeePl && b.T != BFaserPl:
 			k = 2

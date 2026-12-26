@@ -98,6 +98,17 @@ func GoodIcon(g, size int) *Sprite {
 			a := float64(k) * 2.094
 			p.Ellipse(cx+math.Cos(a)*f*.22, cy+math.Sin(a)*f*.22, f*.06, f*.06, hex(0xb0e0ff), 1)
 		}
+	case GGourmet:
+		p.Ellipse(cx, f*.64, f*.32, f*.08, hex(0xe8eef4), 1)
+		p.Poly([]P{{f * .24, f * .6}, {f * .28, f * .42}, {f * .4, f * .3}, {f * .6, f * .3}, {f * .72, f * .42}, {f * .76, f * .6}}, c, 1)
+		p.Ellipse(cx, f*.26, f*.05, f*.05, c.Mul(1.2), 1)
+		p.LineW(f*.34, f*.5, f*.42, f*.38, f*.04, RGB{255, 240, 220}, 0.8)
+	case GAndroid:
+		p.Poly([]P{{f * .32, f * .24}, {f * .68, f * .24}, {f * .68, f * .5}, {f * .32, f * .5}}, c, 1)
+		p.Ellipse(f*.42, f*.37, f*.05, f*.05, hex(0x20b0ff), 1)
+		p.Ellipse(f*.58, f*.37, f*.05, f*.05, hex(0x20b0ff), 1)
+		p.LineW(cx, f*.24, cx, f*.15, f*.04, c, 1)
+		p.Poly([]P{{f * .28, f * .54}, {f * .72, f * .54}, {f * .66, f * .8}, {f * .34, f * .8}}, c.Mul(0.8), 1)
 	case GHolo:
 		p.Poly([]P{{f * .25, f * .3}, {f * .75, f * .3}, {f * .75, f * .72}, {f * .25, f * .72}}, hex(0x1f2a36), 1)
 		p.Poly([]P{{f * .3, f * .35}, {f * .7, f * .35}, {f * .7, f * .67}, {f * .3, f * .67}}, c, 0.8)

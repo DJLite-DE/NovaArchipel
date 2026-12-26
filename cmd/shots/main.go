@@ -87,6 +87,71 @@ func main() {
 		save(out + "pick_after.png")
 		return
 	}
+	if which == "all" || which == "v32" {
+		g.Opt.DayNight = false
+		g.Opt.FixedHour = 10.5
+		gm := g.BuildDemo(7, 3)
+		gm.DemoVisionaries(20)
+		g.Opt.RenderScale, g.Opt.MSAA, g.Opt.ShadowRes = 1, 4, 4096
+		var h *g.Building
+		for _, b := range gm.B {
+			if b.T == g.BHouse && b.Tier == g.TVisionaere && (h == nil || b.Qual > h.Qual) {
+				h = b
+			}
+		}
+		if h == nil {
+			fmt.Println("keine Visionäre")
+			return
+		}
+		x, y := h.Center()
+		gm.UI.CenterOn(gm, x+2, y)
+		gm.UI.Dist, gm.UI.SelB = 24, h.ID
+		g.In.MX, g.In.MY = 1500, 182
+		frames(gm, c, 3)
+		save(out + "50_visionaere.png")
+		gm.UI.SelB = 0
+		gm.UI.Overlay = 6
+		gm.UI.Dist = 48
+		g.In.MX, g.In.MY = 5, 450
+		frames(gm, c, 3)
+		save(out + "51_nachbarschaft.png")
+		gm.UI.Overlay = 0
+		gm.UI.Dist, gm.UI.Tool = 30, g.BStahl
+		g.In.MX, g.In.MY = 800, 450
+		if x, y, ok := gm.FreeSpotForShots(g.BStahl, h); ok {
+			gm.UI.CenterOn(gm, x, y)
+		}
+		frames(gm, c, 3)
+		save(out + "52_platzieren.png")
+		gm.UI.Tool = -1
+		for _, t := range []int{g.BTheater, g.BGourmet, g.BRobot} {
+			for _, b := range gm.B {
+				if b.T == t {
+					x, y := b.Center()
+					gm.UI.CenterOn(gm, x, y)
+					gm.UI.Dist = 11
+					gm.UI.SelB = 0
+					if t == g.BRobot {
+						gm.UI.SelB = b.ID
+					}
+					g.In.MX, g.In.MY = 5, 450
+					frames(gm, c, 3)
+					save(fmt.Sprintf("%s53_%d.png", out, t))
+				}
+			}
+		}
+		gm.UI.SelB = 0
+		gm.UI.ShowResearch = true
+		gm.RP = 90
+		gm.Tech[g.TechFertigung], gm.Tech[g.TechLager], gm.Tech[g.TechSteuern], gm.Tech[g.TechGarten] = true, true, true, true
+		frames(gm, c, 2)
+		save(out + "54_forschung.png")
+		gm.UI.TechTab = 1
+		frames(gm, c, 2)
+		save(out + "55_forschung2.png")
+		gm.UI.ShowResearch = false
+		g.Opt.DayNight = true
+	}
 	if which == "bild" {
 		g.Opt.DayNight = false
 		g.Opt.RenderScale, g.Opt.MSAA, g.Opt.ShadowRes = 1, 4, 4096

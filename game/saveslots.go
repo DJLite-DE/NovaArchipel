@@ -61,7 +61,7 @@ func (g *Game) SaveSlot(slot, name string) error {
 		name = Tf("%s · Tag %d", isl, g.Day+1)
 	}
 	m := SaveMeta{Slot: slot, Name: name, Time: time.Now(), Mode: g.Mode, Day: g.Day + 1,
-		Pop: g.Pop[0] + g.Pop[1] + g.Pop[2], Credits: int(g.Credits), Version: Version, Moon: g.Other != nil, Diff: g.Diff}
+		Pop: g.totalPop(), Credits: int(g.Credits), Version: Version, Moon: g.Other != nil, Diff: g.Diff}
 	mb, _ := json.Marshal(m)
 	os.WriteFile(filepath.Join(saveDir(), slot+".meta"), mb, 0644)
 	g.thumbReq = filepath.Join(saveDir(), slot+".png")
